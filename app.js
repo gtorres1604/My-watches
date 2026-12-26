@@ -93,18 +93,33 @@ const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre
   ['original','Original o compatible',['Original','Compatible']],['estado','Estado'],['fecha','Fecha de adquisición','date'],['precio','Precio','decimal'],['moneda','Moneda',MONEDAS],['observaciones','Observaciones','area']];
 const TIPOS_FOTO = ['Principal','Esfera','Parte trasera','Lateral','Cierre','Corona','Caja y estuche','Detalle'];
 const TIPOS_DOC = ['Factura o ticket','Certificado de autenticidad','Tarjeta de garantía','Manual','Documentación original','Certificado de revisión','Otro'];
-let datos = { relojes: [] };
+let datos = { relojes: [] }, verValor = false;
 
 const nuevoEl = (tag, texto, clase) => { const e = document.createElement(tag); if (texto !== undefined) e.textContent = texto; if (clase) e.className = clase; return e; };
 const boton = (texto, accion, clase) => { const b = nuevoEl('button', texto, clase); b.type = 'button'; b.onclick = accion; return b; };
 const simple = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const dia = f => f ? f.split('-').reverse().join('/') : '';
 const numero = t => { t = String(t || '').replace(/[^\d.,-]/g, ''); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); return Number(t) || 0; };
+let temporizador;
+new MutationObserver(() => { clearTimeout(temporizador); if ($('aviso').textContent && !$('aviso').textContent.includes('…')) temporizador = setTimeout(() => aviso(''), 5000); }).observe($('aviso'), { childList: true });
 const reloj = id => datos.relojes.find(x => x.id === id);
 
 function vista(cual) {
   for (const id of ['inicio', 'ficha', 'formulario']) $(id).hidden = id !== cual;
+  $('cabecera').hidden = cual !== 'inicio';
+  $('barra').hidden = cual === 'formulario';
+  if (cual === 'inicio') marcar('vInicio');
   window.scrollTo(0, 0);
+}
+function marcar(id) { for (const b of $('barra').children) b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }
+function esfera(r, foto) {
+  const d = nuevoEl('span', undefined, 'dial'), c = nuevoEl('span', undefined, 'cara'), p = foto && portada(r);
+  if (p) c.append(imagen(p.id, r.marca + ' ' + r.modelo)); else c.textContent = ((r.marca[0] || '') + (r.modelo[0] || '')).toUpperCase();
+  d.append(c); return d;
+}
+function andar() {
+  const t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = t.getHours() % 12 + m / 60;
+  for (const [id, g] of [['hh', h * 30], ['mm', m * 6], ['ss', s * 6]]) $(id).setAttribute('transform', `rotate(${g} 50 50)`);
 }
 
 /* ---------- Guardado ---------- */
@@ -299,25 +314,21 @@ function ficha(campos, x) {
   for (const [k, etiqueta, tipo] of campos) if (x[k]) dl.append(nuevoEl('dt', etiqueta), nuevoEl('dd', tipo === 'date' ? dia(x[k]) : x[k]));
   return dl;
 }
-function bloque(titulo, ...hijos) { const s = nuevoEl('section'); s.append(nuevoEl('h2', titulo), ...hijos); return s; }
+function bloque(titulo, ...hijos) { const s = nuevoEl('section'); s.append(nuevoEl('h3', titulo), ...hijos); return s; }
 
-function abrir(id) {
+const PESTANAS = ['Datos', 'Fotos', 'Papeles', 'Taller', 'Correas'];
+let actual = { id: null, pestana: 'Datos' };
+function abrir(id, pestana) {
   const r = reloj(id);
   if (!r) return vista('inicio');
-  const partes = [boton('‹ Colección', () => vista('inicio'), 'sec'), nuevoEl('h2', r.marca + ' ' + r.modelo)];
-  const p = portada(r);
-  if (p) { const i = imagen(p.id, r.modelo); i.className = 'portada'; partes.push(i); }
-  partes.push(boton('Crear dossier PDF', () => crearPDF([r])), boton('Editar ficha', () => editar(r), 'sec'));
-
-  const tf = selector(TIPOS_FOTO);
-  partes.push(bloque('Fotografías', galeria(id, r.fotos, true), tf,
-    boton('Añadir fotos', () => adjuntar(id, x => x, 'fotos', 'image/*', () => ({ tipo: tf.value })), 'sec')));
-  for (const [titulo, campos] of SECCIONES) if (campos.some(c => r[c[0]])) partes.push(bloque(titulo, ficha(campos, r)));
-
-  const td = selector(TIPOS_DOC);
-  partes.push(bloque('Documentación', ...listaDocs(id, r.docs), td,
-    boton('Adjuntar documento', () => adjuntar(id, x => x, 'docs', 'image/*,application/pdf', () => ({ tipo: td.value })), 'sec')));
-
+  actual = { id, pestana: pestana || (actual.id === id ? actual.pestana : 'Datos') };
+  const cabeza = nuevoEl('div', undefined, 'cabeza');
+  cabeza.append(boton('‹ Colección', () => vista('inicio'), 'chico'), boton('Editar', () => editar(r), 'chico'));
+  const retrato = nuevoEl('div', undefined, 'retrato'), e = esfera(r, true);
+  retrato.append(e, nuevoEl('h2', r.marca), nuevoEl('p', r.modelo + (r.referencia ? ', ref. ' + r.referencia : '')),
+    boton('Crear dossier PDF', () => crearPDF([r]), 'chico'));
+  const barra = nuevoEl('div', undefined, 'pestanas'); barra.setAttribute('role', 'tablist');
+  const cuerpo = nuevoEl('div');
   const entradas = (clave, campos, titulo, nombre, items, conFactura) => {
     const hijos = items.map(e => {
       const d = nuevoEl('div', undefined, 'item');
@@ -331,11 +342,29 @@ function abrir(id) {
     });
     return bloque(titulo, ...hijos, boton('Añadir ' + nombre.toLowerCase(), () => editarEntrada(r, clave, campos, nombre), 'sec'));
   };
-  partes.push(entradas('mant', MANT, 'Mantenimientos y reparaciones', 'Intervención', [...(r.mant || [])].sort((a, b) => b.fecha.localeCompare(a.fecha)), true));
-  partes.push(entradas('acc', ACC, 'Correas y recambios', 'Accesorio', r.acc || [], false));
-  if (r.garantia) partes.push(boton('Añadir fin de garantía al calendario', () => calendario('Fin de garantía ' + r.marca + ' ' + r.modelo, r.garantia), 'sec'));
-  partes.push(boton('Eliminar reloj', () => eliminar(r), 'peligro'));
-  $('ficha').replaceChildren(...partes);
+  const ver_ = nombre => {
+    actual.pestana = nombre;
+    for (const b of barra.children) b.setAttribute('aria-selected', b.textContent === nombre);
+    let partes;
+    if (nombre === 'Datos') {
+      partes = SECCIONES.filter(([, c]) => c.some(x => r[x[0]])).map(([t, c]) => bloque(t, ficha(c, r)));
+      if (r.garantia) partes.push(boton('Añadir fin de garantía al calendario', () => calendario('Fin de garantía ' + r.marca + ' ' + r.modelo, r.garantia), 'sec'));
+      partes.push(boton('Eliminar reloj', () => eliminar(r), 'peligro'));
+    } else if (nombre === 'Fotos') {
+      const t = selector(TIPOS_FOTO);
+      partes = [bloque('Fotografías', galeria(id, r.fotos, true), t, boton('Añadir fotos', () => adjuntar(id, x => x, 'fotos', 'image/*', () => ({ tipo: t.value }))))];
+    } else if (nombre === 'Papeles') {
+      const t = selector(TIPOS_DOC);
+      partes = [bloque('Documentación', ...listaDocs(id, r.docs), t, boton('Adjuntar documento', () => adjuntar(id, x => x, 'docs', 'image/*,application/pdf', () => ({ tipo: t.value }))))];
+    } else if (nombre === 'Taller') {
+      partes = [entradas('mant', MANT, 'Mantenimientos y reparaciones', 'Intervención', [...(r.mant || [])].sort((a, b) => b.fecha.localeCompare(a.fecha)), true)];
+    } else partes = [entradas('acc', ACC, 'Correas y recambios', 'Accesorio', r.acc || [], false)];
+    cuerpo.replaceChildren(...partes);
+  };
+  for (const n of PESTANAS) { const b = boton(n, () => ver_(n)); b.setAttribute('role', 'tab'); barra.append(b); }
+  $('ficha').replaceChildren(cabeza, retrato, barra, cuerpo);
+  ver_(actual.pestana);
+  marcar('vInicio');
   vista('ficha');
 }
 async function eliminar(r) {
@@ -384,23 +413,29 @@ function pintar() {
   const sumas = {};
   for (const r of mios) if (numero(r.valor)) sumas[r.valorMoneda || 'EUR'] = (sumas[r.valorMoneda || 'EUR'] || 0) + numero(r.valor);
   const valor = Object.entries(sumas).map(([k, n]) => n.toLocaleString('es-ES') + ' ' + k).join(' + ');
-  $('total').textContent = 'Relojes en tu colección: ' + mios.length + (valor ? ' · Valor estimado: ' + valor : '');
+  $('total').textContent = mios.length + (mios.length === 1 ? ' reloj' : ' relojes');
+  if (verValor) $('total').textContent += ', valorados en ' + (valor || '0');
+  $('verValor').textContent = verValor ? 'Ocultar valor' : 'Ver valor';
   const cuadricula = leer('vista') !== 'lista';
   $('lista').className = cuadricula ? 'cuadricula' : '';
   $('vista').textContent = cuadricula ? 'Ver en lista' : 'Ver en cuadrícula';
   $('lista').replaceChildren(...visibles.map(r => {
-    const b = boton('', () => abrir(r.id)), esfera = nuevoEl('span', undefined, 'esfera'), p = portada(r);
-    if (p && cuadricula) esfera.append(imagen(p.id)); else esfera.textContent = (r.marca[0] || '') + (r.modelo[0] || '');
-    b.append(esfera, nuevoEl('b', r.marca), nuevoEl('span', r.modelo));
+    const b = boton('', () => abrir(r.id, 'Datos'));
+    b.append(esfera(r, true), nuevoEl('b', r.marca), nuevoEl('small', r.modelo));
     const li = nuevoEl('li'); li.append(b); return li;
   }));
+  $('lista').hidden = !visibles.length;
+  $('vacio').hidden = !!visibles.length;
+  $('vacio').textContent = datos.relojes.length ? 'Ningún reloj coincide. Cambia la búsqueda o los filtros.' : 'Tu bandeja está vacía. Toca «Añadir reloj» para colocar el primero.';
   avisosPendientes();
 }
-function resumen(titulo, texto) {
-  const partes = [boton('‹ Colección', () => vista('inicio'), 'sec'), nuevoEl('h2', titulo)];
-  for (const r of datos.relojes) for (const t of texto(r)) partes.push(boton(r.marca + ' ' + r.modelo + ' — ' + t, () => abrir(r.id), 'chico'));
-  if (partes.length === 2) partes.push(nuevoEl('p', 'Todavía no hay registros. Se añaden desde la ficha de cada reloj.'));
-  $('ficha').replaceChildren(...partes); vista('ficha');
+function resumen(menu, titulo, pestana, texto) {
+  const partes = [nuevoEl('h2', titulo), nuevoEl('p')];
+  for (const r of datos.relojes) for (const t of texto(r)) {
+    const b = boton(r.marca + ' ' + r.modelo, () => abrir(r.id, pestana), 'fila-reg'); b.append(nuevoEl('small', t)); partes.push(b);
+  }
+  if (partes.length === 2) partes.push(nuevoEl('p', 'Aún no hay nada aquí. Abre un reloj y usa la pestaña ' + pestana + '.', 'vacio'));
+  $('ficha').replaceChildren(...partes); vista('ficha'); marcar(menu);
 }
 
 /* ---------- Copias y seguridad ---------- */
@@ -453,16 +488,17 @@ async function pedirFaceID() {
   } catch { return false; }
 }
 function ajustes() {
-  $('ficha').replaceChildren(boton('‹ Colección', () => vista('inicio'), 'sec'),
+  $('ficha').replaceChildren(nuevoEl('h2', 'Ajustes'), nuevoEl('p'),
     bloque('Copias de seguridad', boton('Exportar copia completa', exportar), boton('Restaurar una copia', restaurar, 'sec')),
     bloque('Catálogo', boton('Crear catálogo PDF de la colección', () => crearPDF(datos.relojes.filter(r => !r.ventaFecha)))),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
-      : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })));
-  vista('ficha');
+      : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
+    boton('Cerrar sesión', salir, 'peligro'));
+  vista('ficha'); marcar('vAjustes');
 }
 
 /* ---------- Arranque ---------- */
-function cerrar() { quitar('token'); quitar('caduca'); carpetaId = ficheroId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
+function cerrar() { $('cabecera').hidden = false; quitar('token'); quitar('caduca'); carpetaId = ficheroId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
 async function salir() {
   cerrar(); quitar('borrador'); memoria.clear(); datos = { relojes: [] };
   $('lista').replaceChildren(); $('ficha').replaceChildren(); $('avisos').replaceChildren(); aviso('');
@@ -484,12 +520,15 @@ async function iniciar() {
   $('direccion').textContent = AQUI;
   $('entrar').onclick = entrar;
   $('nuevo').onclick = () => { aviso(''); editar(null); };
-  $('salir').onclick = $('salirCandado').onclick = salir;
+  $('salirCandado').onclick = salir;
+  $('vInicio').onclick = () => vista('inicio');
+  $('verValor').onclick = () => { verValor = !verValor; pintar(); };
+  andar(); setInterval(andar, 1000);
   $('buscar').oninput = $('fMarca').onchange = $('fMov').onchange = $('orden').onchange = $('fEstado').onchange = pintar;
   $('vista').onclick = () => { poner('vista', leer('vista') === 'lista' ? 'cuadricula' : 'lista'); pintar(); };
-  $('vMant').onclick = () => resumen('Mantenimientos', r => (r.mant || []).map(m => dia(m.fecha) + ' ' + m.tipo));
-  $('vDocs').onclick = () => resumen('Documentación', r => (r.docs || []).map(d => d.tipo + ': ' + d.nombre));
-  $('vAcc').onclick = () => resumen('Correas y recambios', r => (r.acc || []).map(a => [a.tipo, a.marca, a.color].filter(Boolean).join(' ')));
+  $('vMant').onclick = () => resumen('vMant', 'Taller', 'Taller', r => (r.mant || []).map(m => dia(m.fecha) + ', ' + m.tipo));
+  $('vDocs').onclick = () => resumen('vDocs', 'Papeles', 'Papeles', r => (r.docs || []).map(d => d.tipo + ': ' + d.nombre));
+  $('vAcc').onclick = () => resumen('vAcc', 'Correas y recambios', 'Correas', r => (r.acc || []).map(x => [x.tipo, x.marca, x.color].filter(Boolean).join(', ')));
   $('vAjustes').onclick = ajustes;
   $('desbloquear').onclick = async () => { if (await pedirFaceID()) { $('candado').hidden = true; cargar(); } };
   recogerRespuesta();
