@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MY WATCHES</title>
+<meta name="theme-color" content="#0c0c0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icono.png">
+<style>
+:root{--negro:#0c0c0d;--antracita:#1c1d20;--oro:#cdb37c;--blanco:#f3efe6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--negro);color:var(--blanco);font:17px/1.45 -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 24px) 18px 40px}
+main{max-width:480px;margin:auto}
+h1{font:400 30px Didot,"Bodoni 72",Georgia,serif;letter-spacing:.18em;color:var(--oro);text-align:center;margin:0}
+.sub{text-align:center;opacity:.7;margin:4px 0 28px}
+section,li{background:var(--antracita);border:1px solid #33312b;border-radius:14px;padding:16px;margin:0 0 14px;list-style:none}
+ul{padding:0}
+label{display:block;font-size:14px;opacity:.8;margin-bottom:10px}
+input{width:100%;margin-top:4px;padding:12px;font-size:16px;border-radius:10px;border:1px solid #45423a;background:var(--negro);color:var(--blanco)}
+button{width:100%;padding:14px;font-size:16px;border:0;border-radius:10px;background:var(--oro);color:var(--negro);font-weight:600}
+button:disabled{opacity:.5}
+.sec{background:none;color:var(--oro);margin-top:8px}
+#aviso{text-align:center;color:var(--oro);min-height:1.5em;overflow-wrap:anywhere}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>MY WATCHES</h1>
+<p class="sub">Mi colección privada</p>
+<p id="aviso" role="status"></p>
+
+<section id="acceso" hidden>
+  <label>ID de cliente de Google
+    <input id="cliente" autocomplete="off" autocapitalize="off" placeholder="…apps.googleusercontent.com">
+  </label>
+  <button id="entrar">Entrar con Google</button>
+  <label style="margin:14px 0 0">Dirección para Google Cloud:<br><span id="direccion" style="user-select:all;overflow-wrap:anywhere"></span></label>
+</section>
+
+<div id="coleccion" hidden>
+  <section>
+    <label>Marca <input id="marca"></label>
+    <label>Modelo <input id="modelo"></label>
+    <button id="guardar">Guardar reloj en Drive</button>
+  </section>
+  <p id="total"></p>
+  <ul id="lista"></ul>
+  <button id="salir" class="sec">Cerrar sesión</button>
+</div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
