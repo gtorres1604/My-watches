@@ -73,41 +73,156 @@ async function descargar() {
   return r;
 }
 
-function pintar({ relojes }) {
-  $('total').textContent = 'Relojes en tu colección: ' + relojes.length;
-  $('lista').replaceChildren(...relojes.map(r => {
-    const li = document.createElement('li');
-    li.textContent = r.marca + ' · ' + r.modelo;
-    return li;
+const SECCIONES = [
+  ['Identificación', [['marca','Marca'],['modelo','Modelo'],['referencia','Referencia'],['serie','Número de serie'],
+    ['movimiento','Movimiento',['Automático','Manual','Cuarzo','Solar','Otro']],['calibre','Calibre'],['material','Material de la caja'],
+    ['diametro','Diámetro de la caja (mm)','decimal'],['cristal','Tipo de cristal'],['resistencia','Resistencia al agua'],
+    ['anio','Año de fabricación','numeric'],['estado','Estado de conservación',['Nuevo','Excelente','Muy bueno','Bueno','Regular','Necesita reparación']]]],
+  ['Adquisición y procedencia', [['obtenido','Cómo llegó',['Comprado','Heredado','Regalo','Subasta','Otro']],['procedencia','Procedencia'],
+    ['lugar','Lugar de compra'],['tienda','Tienda o establecimiento'],['persona','Persona de la que procede'],['fecha','Fecha de adquisición','date'],
+    ['precio','Precio de compra','decimal'],['moneda','Moneda',['EUR','USD','GBP','CHF','JPY']]]],
+  ['Historia y notas', [['historia','Historia del reloj','area'],['observaciones','Observaciones','area']]]
+];
+const CAMPOS = SECCIONES.flatMap(s => s[1]);
+let datos = { relojes: [] }, editando = null;
+
+const nuevoEl = (tag, texto, clase) => {
+  const e = document.createElement(tag);
+  if (texto !== undefined) e.textContent = texto;
+  if (clase) e.className = clase;
+  return e;
+};
+const boton = (texto, accion, clase) => { const b = nuevoEl('button', texto, clase); b.type = 'button'; b.onclick = accion; return b; };
+const simple = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function vista(cual) {
+  for (const id of ['inicio', 'ficha', 'formulario']) $(id).hidden = id !== cual;
+  window.scrollTo(0, 0);
+}
+
+function opciones(select, todas, valores) {
+  const antes = select.value;
+  select.replaceChildren(...['', ...valores].map(v => { const o = nuevoEl('option', v || todas); o.value = v; return o; }));
+  select.value = valores.includes(antes) ? antes : '';
+}
+
+function pintar() {
+  const unicos = k => [...new Set(datos.relojes.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  opciones($('fMarca'), 'Todas las marcas', unicos('marca'));
+  opciones($('fMov'), 'Todo movimiento', unicos('movimiento'));
+  const q = simple($('buscar').value), m = $('fMarca').value, v = $('fMov').value;
+  const nombre = r => r.marca + ' ' + r.modelo;
+  const visibles = datos.relojes
+    .filter(r => (!m || r.marca === m) && (!v || r.movimiento === v) && simple(nombre(r) + ' ' + (r.serie || '')).includes(q))
+    .sort((a, b) => nombre(a).localeCompare(nombre(b), 'es') * ($('orden').value === 'za' ? -1 : 1));
+  const total = datos.relojes.length;
+  $('total').textContent = 'Relojes en tu colección: ' + total + (visibles.length < total ? ' · mostrando ' + visibles.length : '');
+  const cuadricula = leer('vista') !== 'lista';
+  $('lista').className = cuadricula ? 'cuadricula' : '';
+  $('vista').textContent = cuadricula ? 'Ver en lista' : 'Ver en cuadrícula';
+  $('lista').replaceChildren(...visibles.map(r => {
+    const b = boton('', () => abrir(r.id));
+    b.append(nuevoEl('span', (r.marca[0] || '') + (r.modelo[0] || ''), 'esfera'), nuevoEl('b', r.marca), nuevoEl('span', r.modelo));
+    const li = nuevoEl('li'); li.append(b); return li;
   }));
 }
 
-async function guardar() {
-  const marca = $('marca').value.trim(), modelo = $('modelo').value.trim();
-  if (!marca || !modelo) return aviso('Escribe marca y modelo.');
-  $('guardar').disabled = true; aviso('Guardando…');
+function abrir(id) {
+  const r = datos.relojes.find(x => x.id === id);
+  if (!r) return;
+  const partes = [boton('‹ Colección', () => vista('inicio'), 'sec')];
+  for (const [titulo, campos] of SECCIONES) {
+    const llenos = campos.filter(([k]) => r[k]);
+    if (!llenos.length) continue;
+    const s = nuevoEl('section'), dl = nuevoEl('dl');
+    for (const [k, etiqueta, tipo] of llenos)
+      dl.append(nuevoEl('dt', etiqueta), nuevoEl('dd', tipo === 'date' ? r[k].split('-').reverse().join('/') : r[k]));
+    s.append(nuevoEl('h2', titulo), dl); partes.push(s);
+  }
+  partes.push(boton('Editar ficha', () => editar(r)), boton('Eliminar reloj', () => eliminar(r), 'peligro'));
+  $('ficha').replaceChildren(...partes);
+  vista('ficha');
+}
+
+function editar(r) {
+  const borrador = JSON.parse(leer('borrador') || 'null');
+  editando = r ? r.id : crypto.randomUUID();
+  const valores = borrador && (r ? borrador.id === r.id : borrador.nuevo) ? borrador.valores : (r || { moneda: 'EUR' });
+  if (!r && borrador?.nuevo) editando = borrador.id;
+  const controles = {};
+  const partes = [boton('‹ Cancelar', () => { quitar('borrador'); r ? abrir(r.id) : vista('inicio'); }, 'sec')];
+  for (const [titulo, campos] of SECCIONES) {
+    const s = nuevoEl('section'); s.append(nuevoEl('h2', titulo));
+    for (const [k, etiqueta, tipo] of campos) {
+      const lista = Array.isArray(tipo);
+      const c = nuevoEl(lista ? 'select' : tipo === 'area' ? 'textarea' : 'input');
+      if (lista) opciones(c, '—', tipo);
+      else if (tipo === 'date') c.type = 'date';
+      else if (tipo) { if (tipo !== 'area') c.inputMode = tipo; }
+      c.value = valores[k] || '';
+      c.oninput = () => poner('borrador', JSON.stringify({ id: editando, nuevo: !r,
+        valores: Object.fromEntries(Object.entries(controles).map(([n, x]) => [n, x.value])) }));
+      controles[k] = c;
+      const l = nuevoEl('label', etiqueta); l.append(c); s.append(l);
+    }
+    partes.push(s);
+  }
+  const guardarB = nuevoEl('button', 'Guardar ficha'); guardarB.type = 'submit';
+  partes.push(guardarB);
+  $('formulario').replaceChildren(...partes);
+  $('formulario').onsubmit = async ev => {
+    ev.preventDefault();
+    const valores = Object.fromEntries(Object.entries(controles).map(([n, x]) => [n, x.value.trim()]));
+    if (!valores.marca || !valores.modelo) return aviso('Escribe al menos marca y modelo.');
+    const id = editando;
+    guardarB.disabled = true;
+    const ok = await cambiar(lista => {
+      const i = lista.findIndex(x => x.id === id);
+      if (i < 0) lista.push({ id, creado: new Date().toISOString(), ...valores });
+      else lista[i] = { ...lista[i], ...valores, modificado: new Date().toISOString() };
+    }, 'Guardado en tu Drive.');
+    guardarB.disabled = false;
+    if (ok) { quitar('borrador'); abrir(id); }
+  };
+  vista('formulario');
+}
+
+// Lee la última versión de Drive, aplica el cambio y la vuelve a guardar
+async function cambiar(cambio, mensaje) {
+  aviso('Guardando…');
   try {
-    const datos = await descargar(); // lee lo último antes de escribir
-    datos.relojes.push({ id: crypto.randomUUID(), marca, modelo, creado: new Date().toISOString() });
-    await escribir(datos);
-    pintar(datos);
-    $('marca').value = $('modelo').value = '';
-    aviso('Guardado en tu Drive.');
-  } catch (e) { aviso(e.message); }
-  $('guardar').disabled = false;
+    const ultimos = await descargar();
+    cambio(ultimos.relojes);
+    await escribir(ultimos);
+    datos = ultimos; pintar(); aviso(mensaje);
+    return true;
+  } catch (e) { aviso(e.message); return false; }
+}
+
+async function eliminar(r) {
+  if (!confirm('¿Eliminar ' + r.marca + ' ' + r.modelo + '? No se puede deshacer.')) return;
+  const ok = await cambiar(lista => {
+    const i = lista.findIndex(x => x.id === r.id);
+    if (i >= 0) lista.splice(i, 1);
+  }, 'Reloj eliminado.');
+  if (ok) vista('inicio');
 }
 
 async function iniciar() {
   $('cliente').value = leer('cliente') || '';
   $('direccion').textContent = AQUI;
   $('entrar').onclick = entrar;
-  $('guardar').onclick = guardar;
+  $('nuevo').onclick = () => { aviso(''); editar(null); };
   $('salir').onclick = () => { cerrar(); aviso(''); };
+  $('buscar').oninput = $('fMarca').onchange = $('fMov').onchange = $('orden').onchange = pintar;
+  $('vista').onclick = () => { poner('vista', leer('vista') === 'lista' ? 'cuadricula' : 'lista'); pintar(); };
   recogerRespuesta();
   if (!leer('token') || Date.now() > Number(leer('caduca'))) return mostrar(false);
-  mostrar(true);
-  $('guardar').disabled = true; aviso('Abriendo tu colección…');
-  try { await preparar(); pintar(await descargar()); aviso(''); $('guardar').disabled = false; }
-  catch (e) { aviso(e.message); }
+  mostrar(true); vista('inicio');
+  $('nuevo').disabled = true; aviso('Abriendo tu colección…');
+  try {
+    await preparar(); datos = await descargar(); pintar(); $('nuevo').disabled = false;
+    aviso(leer('borrador') ? 'Tienes una ficha sin guardar: ábrela de nuevo para recuperarla.' : '');
+  } catch (e) { aviso(e.message); }
 }
 iniciar();

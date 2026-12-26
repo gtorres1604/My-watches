@@ -25,6 +25,19 @@ button:disabled{opacity:.5}
 .sec{background:none;color:var(--oro);margin-top:8px}
 #aviso{text-align:center;color:var(--oro);min-height:1.5em;overflow-wrap:anywhere}
 [hidden]{display:none}
+
+select,textarea{width:100%;margin-top:4px;padding:12px;font:inherit;font-size:16px;border-radius:10px;border:1px solid #45423a;background:var(--negro);color:var(--blanco)}
+input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px}
+textarea{min-height:120px}
+h2{font:400 22px Didot,Georgia,serif;color:var(--oro);margin:0 0 12px}
+.fila{display:flex;gap:8px;margin-bottom:10px}.fila>*{flex:1;min-width:0;margin:0}
+#lista.cuadricula{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#lista li{margin:0 0 12px;cursor:pointer}#lista button{all:unset;display:block;width:100%}
+.cuadricula li{text-align:center}.cuadricula li{margin:0!important}
+.esfera{display:none}.cuadricula .esfera{display:flex;align-items:center;justify-content:center;width:84px;height:84px;margin:0 auto 10px;border:2px solid var(--oro);border-radius:50%;font:26px Didot,Georgia,serif;color:var(--oro)}
+#lista b{display:block;color:var(--oro);overflow-wrap:anywhere}
+dt{font-size:13px;opacity:.65}dd{margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.peligro{background:none;color:#e58b7b}
 </style>
 </head>
 <body>
@@ -42,16 +55,19 @@ button:disabled{opacity:.5}
 </section>
 
 <div id="coleccion" hidden>
-  <section>
-    <label>Marca <input id="marca"></label>
-    <label>Modelo <input id="modelo"></label>
-    <button id="guardar">Guardar reloj en Drive</button>
-  </section>
-  <p id="total"></p>
-  <ul id="lista"></ul>
-  <button id="salir" class="sec">Cerrar sesión</button>
+  <div id="inicio">
+    <button id="nuevo">Añadir reloj</button>
+    <p id="total"></p>
+    <input id="buscar" type="search" placeholder="Buscar marca, modelo o nº de serie" aria-label="Buscar">
+    <div class="fila" style="margin-top:8px"><select id="fMarca" aria-label="Marca"></select><select id="fMov" aria-label="Movimiento"></select></div>
+    <div class="fila"><select id="orden" aria-label="Orden"><option value="az">A → Z</option><option value="za">Z → A</option></select><button id="vista" class="sec"></button></div>
+    <ul id="lista"></ul>
+    <button id="salir" class="sec">Cerrar sesión</button>
+  </div>
+  <div id="ficha" hidden></div>
+  <form id="formulario" hidden></form>
 </div>
 </main>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
