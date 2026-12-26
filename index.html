@@ -38,6 +38,15 @@ h2{font:400 22px Didot,Georgia,serif;color:var(--oro);margin:0 0 12px}
 #lista b{display:block;color:var(--oro);overflow-wrap:anywhere}
 dt{font-size:13px;opacity:.65}dd{margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .peligro{background:none;color:#e58b7b}
+
+.fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.fotos figure{margin:0;font-size:12px;text-align:center}.fotos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;background:var(--negro)}
+.portada{width:100%;max-height:360px;object-fit:contain;border-radius:14px}
+.cuadricula .esfera{overflow:hidden}.esfera img{width:100%;height:100%;object-fit:cover}
+.item{border-top:1px solid #33312b;padding:12px 0}.item p{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chico{width:auto;padding:8px 12px;font-size:14px;margin:4px 6px 0 0;background:none;border:1px solid #6d6247;color:var(--oro)}
+#visor{position:fixed;inset:0;background:var(--negro);overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px 32px;z-index:9}
+#visor img{width:100%}#visor a{display:block;text-align:center;color:var(--oro);padding:12px}
 </style>
 </head>
 <body>
@@ -56,18 +65,26 @@ dt{font-size:13px;opacity:.65}dd{margin:0 0 10px;white-space:pre-wrap;overflow-w
 
 <div id="coleccion" hidden>
   <div id="inicio">
+    <div id="avisos"></div>
     <button id="nuevo">Añadir reloj</button>
     <p id="total"></p>
     <input id="buscar" type="search" placeholder="Buscar marca, modelo o nº de serie" aria-label="Buscar">
     <div class="fila" style="margin-top:8px"><select id="fMarca" aria-label="Marca"></select><select id="fMov" aria-label="Movimiento"></select></div>
-    <div class="fila"><select id="orden" aria-label="Orden"><option value="az">A → Z</option><option value="za">Z → A</option></select><button id="vista" class="sec"></button></div>
+    <div class="fila"><select id="fEstado" aria-label="Situación"><option value="">En colección</option><option value="v">Vendidos</option></select><select id="orden" aria-label="Orden"><option value="az">A → Z</option><option value="za">Z → A</option></select><button id="vista" class="sec"></button></div>
     <ul id="lista"></ul>
+    <div class="fila"><button id="vMant" class="sec">Mantenimientos</button><button id="vDocs" class="sec">Documentación</button></div>
+    <div class="fila"><button id="vAcc" class="sec">Correas y recambios</button><button id="vAjustes" class="sec">Copias y seguridad</button></div>
     <button id="salir" class="sec">Cerrar sesión</button>
   </div>
   <div id="ficha" hidden></div>
   <form id="formulario" hidden></form>
 </div>
+  <section id="candado" hidden><button id="desbloquear">Desbloquear con Face ID</button><button id="salirCandado" class="sec">Cerrar sesión</button></section>
 </main>
-<script src="app.js?v=2"></script>
+<div id="visor" hidden></div>
+<script src="jspdf.min.js"></script>
+<script src="fflate.min.js"></script>
+<script src="pdf.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
