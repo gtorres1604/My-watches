@@ -79,6 +79,9 @@ nav button[aria-current=page]{color:var(--champan)}
 #visor{position:fixed;inset:0;background:var(--esmalte);overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 18px 32px;z-index:9}
 #visor img{width:100%;border-radius:12px}#visor a{display:block;text-align:center;color:var(--champan);padding:14px}#visor button{margin-top:8px}
 #formulario>button:first-child{width:auto;min-height:40px;padding:6px 14px;margin-bottom:12px;font-size:14px}
+.recorte{position:relative;overflow:hidden;aspect-ratio:1;border-radius:12px}
+.editor{width:min(100%,340px);margin:12px auto}.editor .cara{touch-action:none;cursor:grab}.editor img{pointer-events:none;-webkit-user-select:none;user-select:none}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--champan);min-height:40px}
 </style>
 </head>
 <body>
@@ -117,7 +120,7 @@ nav button[aria-current=page]{color:var(--champan)}
 <div id="visor" hidden></div>
 <script src="jspdf.min.js"></script>
 <script src="fflate.min.js"></script>
-<script src="pdf.js?v=3"></script>
-<script src="app.js?v=4"></script>
+<script src="pdf.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

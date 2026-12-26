@@ -114,7 +114,7 @@ function vista(cual) {
 function marcar(id) { for (const b of $('barra').children) b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }
 function esfera(r, foto) {
   const d = nuevoEl('span', undefined, 'dial'), c = nuevoEl('span', undefined, 'cara'), p = foto && portada(r);
-  if (p) c.append(imagen(p.id, r.marca + ' ' + r.modelo)); else c.textContent = ((r.marca[0] || '') + (r.modelo[0] || '')).toUpperCase();
+  if (p) c.append(conEncuadre(imagen(p.id, r.marca + ' ' + r.modelo), p.ajuste)); else c.textContent = ((r.marca[0] || '') + (r.modelo[0] || '')).toUpperCase();
   d.append(c); return d;
 }
 function andar() {
@@ -224,17 +224,65 @@ async function ver(a, extra) {
 }
 async function quitarArchivo(rid, a) {
   if (!confirm('¿Eliminar este archivo?')) return;
+  try { await copiar(false); } catch (e) { return aviso('No se ha borrado: ' + e.message); }
   const limpiar = x => { for (const k of ['fotos', 'docs']) if (x[k]) x[k] = x[k].filter(y => y.id !== a.id); (x.mant || []).forEach(limpiar); (x.acc || []).forEach(limpiar); };
   if (await enReloj(rid, limpiar, 'Archivo eliminado.')) { await tirar([a]); $('visor').hidden = true; abrir(rid); }
+}
+/* ---------- Encuadre (no modifica la foto original) ---------- */
+function encuadrar(img, aj) {
+  if (!aj) return img.removeAttribute('style');
+  if (!img.naturalWidth) return;
+  const ancha = img.naturalWidth > img.naturalHeight;
+  Object.assign(img.style, { position: 'absolute', maxWidth: 'none', aspectRatio: 'auto', borderRadius: '0',
+    width: ancha ? 'auto' : '100%', height: ancha ? '100%' : 'auto',
+    left: 50 + aj.x + '%', top: 50 + aj.y + '%', transform: `translate(-50%,-50%) rotate(${aj.r}deg) scale(${aj.z})` });
+}
+function conEncuadre(img, aj) { if (aj) img.addEventListener('load', () => encuadrar(img, aj)); return img; }
+function ajustarFoto(rid, f) {
+  const aj = { z: 1, x: 0, y: 0, r: 0, ...f.ajuste };
+  const marco = nuevoEl('div', undefined, 'dial editor'), cara = nuevoEl('span', undefined, 'cara'), img = imagen(f.id, f.tipo || 'Foto');
+  cara.append(img); marco.append(cara);
+  const zoom = nuevoEl('input'); zoom.type = 'range'; zoom.min = 0.5; zoom.max = 4; zoom.step = 0.01; zoom.value = aj.z;
+  const pintarEncuadre = () => encuadrar(img, aj);
+  img.addEventListener('load', pintarEncuadre);
+  zoom.oninput = () => { aj.z = Number(zoom.value); pintarEncuadre(); };
+  const dedos = new Map();
+  cara.onpointerdown = e => { e.preventDefault(); cara.setPointerCapture(e.pointerId); dedos.set(e.pointerId, [e.clientX, e.clientY]); };
+  cara.onpointerup = cara.onpointercancel = e => dedos.delete(e.pointerId);
+  cara.onpointermove = e => {
+    const antes = dedos.get(e.pointerId);
+    if (!antes) return;
+    const ahora = [e.clientX, e.clientY], otro = [...dedos].find(([k]) => k !== e.pointerId)?.[1];
+    if (otro) { // pellizco
+      const d = p => Math.hypot(p[0] - otro[0], p[1] - otro[1]);
+      if (d(antes)) aj.z = Math.min(4, Math.max(0.5, aj.z * d(ahora) / d(antes)));
+      zoom.value = aj.z;
+    } else {
+      aj.x += (ahora[0] - antes[0]) * 100 / cara.clientWidth;
+      aj.y += (ahora[1] - antes[1]) * 100 / cara.clientHeight;
+    }
+    dedos.set(e.pointerId, ahora); pintarEncuadre();
+  };
+  const etiqueta = nuevoEl('label', 'Tamaño'); etiqueta.append(zoom);
+  const guardar = async () => {
+    const buscar = x => { for (const y of x.fotos || []) if (y.id === f.id) y.ajuste = aj; (x.mant || []).forEach(buscar); (x.acc || []).forEach(buscar); };
+    if (await enReloj(rid, buscar, 'Encuadre guardado.')) { $('visor').hidden = true; abrir(rid); }
+  };
+  visor(nuevoEl('p', 'Arrastra la foto para centrarla. Pellizca o usa la barra para cambiar el tamaño.'), marco, etiqueta,
+    boton('Girar 90°', () => { aj.r = (aj.r + 90) % 360; pintarEncuadre(); }, 'sec'),
+    boton('Restablecer', () => { Object.assign(aj, { z: 1, x: 0, y: 0, r: 0 }); zoom.value = 1; pintarEncuadre(); }, 'sec'),
+    boton('Guardar encuadre', guardar));
 }
 function galeria(rid, fotos, principal) {
   const g = nuevoEl('div', undefined, 'fotos');
   for (const f of fotos || []) {
-    const fig = nuevoEl('figure'), i = imagen(f.id, f.tipo || 'Foto');
+    const fig = nuevoEl('figure'), i = conEncuadre(imagen(f.id, f.tipo || 'Foto'), f.ajuste), hueco = nuevoEl('div', undefined, 'recorte');
+    hueco.append(i);
     i.onclick = () => ver(f, [
+      boton('Ajustar encuadre', () => ajustarFoto(rid, f)),
       ...(principal ? [boton('Usar como principal', async () => { if (await enReloj(rid, r => r.principal = f.id)) { $('visor').hidden = true; abrir(rid); } }, 'sec')] : []),
       boton('Eliminar foto', () => quitarArchivo(rid, f), 'peligro')]);
-    fig.append(i, nuevoEl('figcaption', f.tipo || '')); g.append(fig);
+    fig.append(hueco, nuevoEl('figcaption', f.tipo || '')); g.append(fig);
   }
   return g;
 }
@@ -305,6 +353,7 @@ function editarEntrada(r, clave, campos, titulo, e) {
 }
 async function borrarEntrada(rid, clave, e) {
   if (!confirm('¿Eliminar este registro y sus archivos?')) return;
+  try { await copiar(false); } catch (e) { return aviso('No se ha borrado: ' + e.message); }
   if (await enReloj(rid, r => r[clave] = r[clave].filter(x => x.id !== e.id), 'Eliminado.')) { await tirar(archivosDe(e)); abrir(rid); }
 }
 
@@ -369,6 +418,7 @@ function abrir(id, pestana) {
 }
 async function eliminar(r) {
   if (!confirm('¿Eliminar ' + r.marca + ' ' + r.modelo + ' con sus fotos y documentos? Para una venta, usa mejor "Fecha de venta".')) return;
+  try { await copiar(false); } catch (e) { return aviso('No se ha borrado: ' + e.message); }
   if (await cambiar(l => { const i = l.findIndex(x => x.id === r.id); if (i >= 0) l.splice(i, 1); }, 'Reloj eliminado.')) {
     vista('inicio'); await tirar(archivosDe(r));
   }
@@ -399,6 +449,7 @@ function avisosPendientes() {
     if (r.prestadoA) lista.push([r, 'Prestado a ' + r.prestadoA]);
   }
   $('avisos').replaceChildren(...lista.map(([r, t]) => boton(r.marca + ' ' + r.modelo + ': ' + t, () => abrir(r.id), 'chico')));
+  if (datos.relojes.length && Date.now() - Number(leer('exportado')) > 30 * 864e5) $('avisos').append(boton('Toca hacer una copia completa', ajustes, 'chico'));
 }
 function pintar() {
   const unicos = k => [...new Set(datos.relojes.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -438,6 +489,58 @@ function resumen(menu, titulo, pestana, texto) {
   $('ficha').replaceChildren(...partes); vista('ficha'); marcar(menu);
 }
 
+/* ---------- Copias automáticas en Drive ---------- */
+const CARPETA_COPIAS = 'Copias automáticas', MAXIMO_COPIAS = 30;
+let copiasId;
+async function carpetaCopias() {
+  if (copiasId) return copiasId;
+  const tipo = 'application/vnd.google-apps.folder';
+  copiasId = await buscar(`name='${CARPETA_COPIAS}' and mimeType='${tipo}' and '${carpetaId}' in parents`)
+    || (await crear({ name: CARPETA_COPIAS, mimeType: tipo, parents: [carpetaId] })).id;
+  return copiasId;
+}
+async function listarCopias() {
+  const q = `'${await carpetaCopias()}' in parents and trashed=false`;
+  return (await drive(API + '?' + new URLSearchParams({ q, orderBy: 'name desc', pageSize: 100, fields: 'files(id,name)' }))).files;
+}
+const dos = n => String(n).padStart(2, '0');
+// diaria: como mucho una al día al abrir la app. Antes de borrar o restaurar se fuerza otra.
+async function copiar(diaria) {
+  const t = new Date(), hoy = `${t.getFullYear()}-${dos(t.getMonth() + 1)}-${dos(t.getDate())}`;
+  const lista = await listarCopias();
+  if (diaria && lista[0]?.name.startsWith('copia-' + hoy)) return;
+  const actuales = await descargar();
+  if (!actuales.relojes.length) return;
+  if (lista[0] && JSON.stringify(await drive(API + '/' + lista[0].id + '?alt=media')) === JSON.stringify(actuales)) return;
+  const nombre = `copia-${hoy}-${dos(t.getHours())}${dos(t.getMinutes())}${dos(t.getSeconds())}.json`;
+  const f = await crear({ name: nombre, parents: [copiasId], mimeType: 'application/json' });
+  await drive(SUBIR + '/' + f.id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(actuales) });
+  await tirar(lista.slice(MAXIMO_COPIAS - 1));
+}
+const fechaCopia = n => n.replace(/^copia-(\d+)-(\d+)-(\d+)-(\d\d)(\d\d).*$/, '$3/$2/$1, $4:$5');
+async function volverA(copia) {
+  if (!confirm('¿Volver a la copia del ' + fechaCopia(copia.name) + '? Se guardará antes una copia de cómo está ahora.')) return;
+  try {
+    aviso('Restaurando…');
+    const antigua = await drive(API + '/' + copia.id + '?alt=media');
+    if (!Array.isArray(antigua.relojes)) throw new Error('La copia no es válida.');
+    await copiar(false);
+    // saca de la papelera las fotos y documentos que usa esa copia
+    let perdidos = 0;
+    for (const f of antigua.relojes.flatMap(archivosDe)) {
+      await drive(API + '/' + f.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":false}' }).catch(() => perdidos++);
+    }
+    if (await cambiar(l => l.splice(0, l.length, ...antigua.relojes), perdidos ? `Restaurado. Faltan ${perdidos} archivos que ya no están en Drive.` : 'Copia restaurada.')) vista('inicio');
+  } catch (e) { aviso(e.message); }
+}
+async function pintarCopias(hueco) {
+  try {
+    const lista = await listarCopias();
+    hueco.replaceChildren(...(lista.length ? lista.map(c => boton('Volver al ' + fechaCopia(c.name), () => volverA(c), 'chico'))
+      : [nuevoEl('p', 'Aún no hay copias. Se crea una al abrir la app cuando hay relojes guardados.')]));
+  } catch (e) { hueco.textContent = e.message; }
+}
+
 /* ---------- Copias y seguridad ---------- */
 async function exportar() {
   try {
@@ -445,6 +548,7 @@ async function exportar() {
     const todos = d.relojes.flatMap(archivosDe);
     for (const [n, a] of todos.entries()) { aviso(`Copiando archivo ${n + 1} de ${todos.length}…`); zip['archivos/' + a.id] = new Uint8Array(await (await bajar(a.id)).arrayBuffer()); }
     entregar(new Blob([fflate.zipSync(zip, { level: 0 })], { type: 'application/zip' }), 'copia-my-watches-' + new Date().toISOString().slice(0, 10) + '.zip');
+    poner('exportado', Date.now());
     aviso('Copia preparada. Guárdala en Archivos (iCloud Drive).');
   } catch (e) { aviso(e.message); }
 }
@@ -488,8 +592,10 @@ async function pedirFaceID() {
   } catch { return false; }
 }
 function ajustes() {
+  const historial = nuevoEl('div', 'Buscando copias…'); pintarCopias(historial);
   $('ficha').replaceChildren(nuevoEl('h2', 'Ajustes'), nuevoEl('p'),
-    bloque('Copias de seguridad', boton('Exportar copia completa', exportar), boton('Restaurar una copia', restaurar, 'sec')),
+    bloque('Copias automáticas', nuevoEl('p', 'Se guardan en tu Drive. Se conservan las 30 últimas.'), historial),
+    bloque('Copia completa, con fotos y documentos', boton('Exportar copia completa', exportar), boton('Restaurar una copia', restaurar, 'sec')),
     bloque('Catálogo', boton('Crear catálogo PDF de la colección', () => crearPDF(datos.relojes.filter(r => !r.ventaFecha)))),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
@@ -498,7 +604,7 @@ function ajustes() {
 }
 
 /* ---------- Arranque ---------- */
-function cerrar() { $('cabecera').hidden = false; quitar('token'); quitar('caduca'); carpetaId = ficheroId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
+function cerrar() { $('cabecera').hidden = false; quitar('token'); quitar('caduca'); carpetaId = ficheroId = copiasId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
 async function salir() {
   cerrar(); quitar('borrador'); memoria.clear(); datos = { relojes: [] };
   $('lista').replaceChildren(); $('ficha').replaceChildren(); $('avisos').replaceChildren(); aviso('');
@@ -509,6 +615,7 @@ async function cargar() {
   $('nuevo').disabled = true; aviso('Abriendo tu colección…');
   try {
     await preparar(); datos = await descargar(); pintar(); $('nuevo').disabled = false;
+    copiar(true).catch(e => aviso('No se pudo hacer la copia automática: ' + e.message));
     aviso(leer('borrador') ? 'Tienes algo sin guardar: vuelve a abrir ese formulario para recuperarlo.' : '');
   } catch (e) { aviso(e.message); }
 }

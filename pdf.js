@@ -1,8 +1,24 @@
 // Dossier y catálogo en PDF
 const limpio = t => String(t).replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e\xa0-\xff€]/g, '');
 
-async function fotoPDF(id) {
-  const blob = await bajar(id);
+// Aplica el encuadre guardado, igual que en pantalla
+async function recortada(blob, aj) {
+  const u = URL.createObjectURL(blob), img = new Image();
+  img.src = u;
+  try {
+    await img.decode();
+    const S = 1200, c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = c.height = S;
+    g.fillStyle = '#111114'; g.fillRect(0, 0, S, S);
+    const k = S / Math.min(img.width, img.height);
+    g.translate(S / 2 + aj.x * S / 100, S / 2 + aj.y * S / 100); g.rotate(aj.r * Math.PI / 180); g.scale(aj.z, aj.z);
+    g.drawImage(img, -img.width * k / 2, -img.height * k / 2, img.width * k, img.height * k);
+    return await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.88));
+  } finally { URL.revokeObjectURL(u); }
+}
+async function fotoPDF({ id, ajuste }) {
+  let blob = await bajar(id);
+  if (ajuste) blob = await recortada(blob, ajuste);
   const u = await new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = mal; f.readAsDataURL(blob); });
   return u;
 }
@@ -30,7 +46,7 @@ async function componerPDF(relojes) {
       hueco(66);
       for (const [n, f] of fotos.slice(i, i + 2).entries()) {
         const x = 18 + n * 89;
-        colocar(await fotoPDF(f.id), x, y, 85, 58);
+        colocar(await fotoPDF(f), x, y, 85, 58);
         doc.setFontSize(8).setTextColor(110).text(limpio(f.tipo || ''), x + 42.5, y + 62, { align: 'center' });
       }
       y += 67;
@@ -48,7 +64,7 @@ async function componerPDF(relojes) {
     doc.addPage(); y = 22;
     texto(r.marca, 24, negro, 'times'); texto(r.modelo, 16, oro, 'times'); y += 4;
     const p = portada(r);
-    if (p) y += colocar(await fotoPDF(p.id), 18, y, 174, 110) + 6;
+    if (p) y += colocar(await fotoPDF(p), 18, y, 174, 110) + 6;
     for (const [nombre, lista] of SECCIONES) if (lista.some(c => r[c[0]])) { titulo(nombre); campos(lista, r); }
     const otras = (r.fotos || []).filter(f => f !== p);
     if (otras.length) { titulo('Galería'); await rejilla(otras); }
