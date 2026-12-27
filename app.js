@@ -77,8 +77,8 @@ const SECCIONES = [
     ['diametro','Diámetro de la caja (mm)','decimal'],['cristal','Tipo de cristal'],['resistencia','Resistencia al agua'],
     ['anio','Año de fabricación','numeric'],['estado','Estado de conservación',['Nuevo','Excelente','Muy bueno','Bueno','Regular','Necesita reparación']]]],
   ['Adquisición y procedencia', [['obtenido','Cómo llegó',['Comprado','Heredado','Regalo','Subasta','Otro']],['procedencia','Procedencia'],
-    ['lugar','Lugar de compra'],['tienda','Tienda o establecimiento'],['persona','Persona de la que procede'],['fecha','Fecha de adquisición','date'],
-    ['precio','Precio de compra','decimal'],['moneda','Moneda',['EUR','USD','GBP','CHF','JPY']]]],
+    ['lugar','Lugar de compra'],['tienda','Tienda o establecimiento'],['persona','Persona de la que procede'],['fechaCompra','Fecha de compra del reloj','date'],
+    ['fecha','Fecha de entrada en mi colección','date'],['precio','Precio de compra','decimal'],['moneda','Moneda',['EUR','USD','GBP','CHF','JPY']]]],
   ['Valor, garantía y situación', [['valor','Valor estimado','decimal'],['valorMoneda','Moneda del valor',['EUR','USD','GBP','CHF','JPY']],
     ['garantia','Vencimiento de la garantía','date'],['prestadoA','Prestado a'],['prestadoFecha','Fecha del préstamo','date'],
     ['ventaFecha','Fecha de venta','date'],['ventaPrecio','Precio de venta','decimal'],['comprador','Comprador']]],
@@ -113,13 +113,14 @@ function vista(cual) {
 }
 function marcar(id) { for (const b of $('barra').children) b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }
 function esfera(r, foto) {
-  const d = nuevoEl('span', undefined, 'dial'), c = nuevoEl('span', undefined, 'cara'), p = foto && portada(r);
+  const d = nuevoEl('span', undefined, 'marco'), c = nuevoEl('span', undefined, 'cara'), p = foto && portada(r);
   if (p) c.append(conEncuadre(imagen(p.id, r.marca + ' ' + r.modelo), p.ajuste)); else c.textContent = ((r.marca[0] || '') + (r.modelo[0] || '')).toUpperCase();
   d.append(c); return d;
 }
 function andar() {
-  const t = new Date(), s = t.getSeconds(), m = t.getMinutes() + s / 60, h = t.getHours() % 12 + m / 60;
+  const t = new Date(), s = t.getSeconds() + t.getMilliseconds() / 1000, m = t.getMinutes() + s / 60, h = t.getHours() % 12 + m / 60;
   for (const [id, g] of [['hh', h * 30], ['mm', m * 6], ['ss', s * 6]]) $(id).setAttribute('transform', `rotate(${g} 50 50)`);
+  requestAnimationFrame(andar);
 }
 
 /* ---------- Guardado ---------- */
@@ -240,7 +241,7 @@ function encuadrar(img, aj) {
 function conEncuadre(img, aj) { if (aj) img.addEventListener('load', () => encuadrar(img, aj)); return img; }
 function ajustarFoto(rid, f) {
   const aj = { z: 1, x: 0, y: 0, r: 0, ...f.ajuste };
-  const marco = nuevoEl('div', undefined, 'dial editor'), cara = nuevoEl('span', undefined, 'cara'), img = imagen(f.id, f.tipo || 'Foto');
+  const marco = nuevoEl('div', undefined, 'marco editor'), cara = nuevoEl('span', undefined, 'cara'), img = imagen(f.id, f.tipo || 'Foto');
   cara.append(img); marco.append(cara);
   const zoom = nuevoEl('input'); zoom.type = 'range'; zoom.min = 0.5; zoom.max = 4; zoom.step = 0.01; zoom.value = aj.z;
   const pintarEncuadre = () => encuadrar(img, aj);
@@ -268,10 +269,10 @@ function ajustarFoto(rid, f) {
     const buscar = x => { for (const y of x.fotos || []) if (y.id === f.id) y.ajuste = aj; (x.mant || []).forEach(buscar); (x.acc || []).forEach(buscar); };
     if (await enReloj(rid, buscar, 'Encuadre guardado.')) { $('visor').hidden = true; abrir(rid); }
   };
-  visor(nuevoEl('p', 'Arrastra la foto para centrarla. Pellizca o usa la barra para cambiar el tamaño.'), marco, etiqueta,
+  $('visor').replaceChildren(barraEditar('Cancelar', () => $('visor').hidden = true, 'Encuadre', boton('Guardar', guardar)), nuevoEl('p', 'Arrastra la foto para centrarla. Pellizca o usa la barra para cambiar el tamaño.'), marco, etiqueta,
     boton('Girar 90°', () => { aj.r = (aj.r + 90) % 360; pintarEncuadre(); }, 'sec'),
-    boton('Restablecer', () => { Object.assign(aj, { z: 1, x: 0, y: 0, r: 0 }); zoom.value = 1; pintarEncuadre(); }, 'sec'),
-    boton('Guardar encuadre', guardar));
+    boton('Restablecer', () => { Object.assign(aj, { z: 1, x: 0, y: 0, r: 0 }); zoom.value = 1; pintarEncuadre(); }, 'sec'));
+  $('visor').hidden = false; $('visor').scrollTop = 0;
 }
 function galeria(rid, fotos, principal) {
   const g = nuevoEl('div', undefined, 'fotos');
@@ -293,15 +294,23 @@ function listaDocs(rid, docs) {
 function selector(valores) { const s = nuevoEl('select'); s.replaceChildren(...valores.map(v => nuevoEl('option', v))); return s; }
 
 /* ---------- Formularios ---------- */
+function barraEditar(salida, alSalir, titulo, principal) {
+  const b = nuevoEl('div', undefined, 'barra-editar');
+  b.append(boton(salida, alSalir, 'sec'), nuevoEl('span', titulo), principal);
+  return b;
+}
 function formulario(secciones, inicial, clave, alGuardar, volver) {
   let valores = inicial;
   const borrador = JSON.parse(leer('borrador') || 'null');
   if (borrador?.clave === clave) valores = { ...inicial, ...borrador.valores };
   const controles = {};
   const actuales = () => Object.fromEntries(Object.entries(controles).map(([n, x]) => [n, x.value.trim()]));
-  const partes = [boton('‹ Cancelar', () => { quitar('borrador'); aviso(''); volver(); }, 'sec')];
-  for (const [titulo, campos] of secciones) {
-    const s = nuevoEl('section'); s.append(nuevoEl('h2', titulo));
+  const ok = nuevoEl('button', 'Guardar'); ok.type = 'submit';
+  const arriba = barraEditar('Cancelar', () => { quitar('borrador'); aviso(''); volver(); }, inicial.id ? 'Editar' : 'Nuevo', ok);
+  const partes = [arriba];
+  for (const [n, [titulo, campos]] of secciones.entries()) {
+    const s = nuevoEl('section'), d = nuevoEl('details'), t = nuevoEl('summary', titulo);
+    d.open = n === 0; d.append(t); s.append(d);
     for (const [k, etiqueta, tipo] of campos) {
       const lista = Array.isArray(tipo);
       const c = nuevoEl(lista ? 'select' : tipo === 'area' ? 'textarea' : 'input');
@@ -311,11 +320,10 @@ function formulario(secciones, inicial, clave, alGuardar, volver) {
       c.value = valores[k] || '';
       c.oninput = () => poner('borrador', JSON.stringify({ clave, valores: actuales() }));
       controles[k] = c;
-      const l = nuevoEl('label', etiqueta); l.append(c); s.append(l);
+      const l = nuevoEl('label', etiqueta); l.append(c); d.append(l);
     }
     partes.push(s);
   }
-  const ok = nuevoEl('button', 'Guardar'); ok.type = 'submit'; partes.push(ok);
   $('formulario').replaceChildren(...partes);
   $('formulario').onsubmit = async ev => {
     ev.preventDefault(); ok.disabled = true;
@@ -360,22 +368,22 @@ async function borrarEntrada(rid, clave, e) {
 /* ---------- Ficha ---------- */
 function ficha(campos, x) {
   const dl = nuevoEl('dl');
-  for (const [k, etiqueta, tipo] of campos) if (x[k]) dl.append(nuevoEl('dt', etiqueta), nuevoEl('dd', tipo === 'date' ? dia(x[k]) : x[k]));
+  for (const [k, etiqueta, tipo] of campos) if (x[k]) { const c = tipo === 'area' ? 'ancho' : undefined; dl.append(nuevoEl('dt', etiqueta, c), nuevoEl('dd', tipo === 'date' ? dia(x[k]) : x[k], c)); }
   return dl;
 }
 function bloque(titulo, ...hijos) { const s = nuevoEl('section'); s.append(nuevoEl('h3', titulo), ...hijos); return s; }
 
-const PESTANAS = ['Datos', 'Fotos', 'Papeles', 'Taller', 'Correas'];
+const PESTANAS = ['Datos', 'Fotos', 'Documentos', 'Taller', 'Correas'];
 let actual = { id: null, pestana: 'Datos' };
 function abrir(id, pestana) {
   const r = reloj(id);
   if (!r) return vista('inicio');
   actual = { id, pestana: pestana || (actual.id === id ? actual.pestana : 'Datos') };
   const cabeza = nuevoEl('div', undefined, 'cabeza');
-  cabeza.append(boton('‹ Colección', () => vista('inicio'), 'chico'), boton('Editar', () => editar(r), 'chico'));
+  cabeza.append(boton('‹ Colección', () => vista('inicio'), 'texto'), boton('Editar ficha', () => editar(r), 'chico'));
   const retrato = nuevoEl('div', undefined, 'retrato'), e = esfera(r, true);
   retrato.append(e, nuevoEl('h2', r.marca), nuevoEl('p', r.modelo + (r.referencia ? ', ref. ' + r.referencia : '')),
-    boton('Crear dossier PDF', () => crearPDF([r]), 'chico'));
+    boton('Crear informe PDF', () => crearPDF([r]), 'chico'));
   const barra = nuevoEl('div', undefined, 'pestanas'); barra.setAttribute('role', 'tablist');
   const cuerpo = nuevoEl('div');
   const entradas = (clave, campos, titulo, nombre, items, conFactura) => {
@@ -402,7 +410,7 @@ function abrir(id, pestana) {
     } else if (nombre === 'Fotos') {
       const t = selector(TIPOS_FOTO);
       partes = [bloque('Fotografías', galeria(id, r.fotos, true), t, boton('Añadir fotos', () => adjuntar(id, x => x, 'fotos', 'image/*', () => ({ tipo: t.value }))))];
-    } else if (nombre === 'Papeles') {
+    } else if (nombre === 'Documentos') {
       const t = selector(TIPOS_DOC);
       partes = [bloque('Documentación', ...listaDocs(id, r.docs), t, boton('Adjuntar documento', () => adjuntar(id, x => x, 'docs', 'image/*,application/pdf', () => ({ tipo: t.value }))))];
     } else if (nombre === 'Taller') {
@@ -477,16 +485,23 @@ function pintar() {
   }));
   $('lista').hidden = !visibles.length;
   $('vacio').hidden = !!visibles.length;
-  $('vacio').textContent = datos.relojes.length ? 'Ningún reloj coincide. Cambia la búsqueda o los filtros.' : 'Tu bandeja está vacía. Toca «Añadir reloj» para colocar el primero.';
+  $('vacio').textContent = datos.relojes.length ? 'Ningún reloj coincide. Cambia la búsqueda o los filtros.' : 'Tu colección está vacía. Toca «Añadir reloj» para registrar el primero.';
   avisosPendientes();
 }
-function resumen(menu, titulo, pestana, texto) {
-  const partes = [nuevoEl('h2', titulo), nuevoEl('p')];
-  for (const r of datos.relojes) for (const t of texto(r)) {
-    const b = boton(r.marca + ' ' + r.modelo, () => abrir(r.id, pestana), 'fila-reg'); b.append(nuevoEl('small', t)); partes.push(b);
+const REGISTROS = {
+  Taller: ['Mantenimientos', r => (r.mant || []).map(m => dia(m.fecha) + ', ' + m.tipo)],
+  Documentos: ['Documentos', r => (r.docs || []).map(d => d.tipo + ': ' + d.nombre)],
+  Correas: ['Correas', r => (r.acc || []).map(x => [x.tipo, x.marca, x.color].filter(Boolean).join(', '))]
+};
+function registros(cual = 'Taller') {
+  const barra = nuevoEl('div', undefined, 'pestanas');
+  for (const [k, [titulo]] of Object.entries(REGISTROS)) { const b = boton(titulo, () => registros(k)); b.setAttribute('aria-selected', k === cual); barra.append(b); }
+  const filas = [];
+  for (const r of datos.relojes) for (const t of REGISTROS[cual][1](r)) {
+    const b = boton(r.marca + ' ' + r.modelo, () => abrir(r.id, cual), 'fila-reg'); b.append(nuevoEl('small', t)); filas.push(b);
   }
-  if (partes.length === 2) partes.push(nuevoEl('p', 'Aún no hay nada aquí. Abre un reloj y usa la pestaña ' + pestana + '.', 'vacio'));
-  $('ficha').replaceChildren(...partes); vista('ficha'); marcar(menu);
+  if (!filas.length) filas.push(nuevoEl('p', 'Aún no hay nada aquí. Se añade desde la ficha de cada reloj.', 'vacio'));
+  $('ficha').replaceChildren(nuevoEl('h2', 'Registros'), barra, ...filas); vista('ficha'); marcar('vReg');
 }
 
 /* ---------- Copias automáticas en Drive ---------- */
@@ -630,12 +645,10 @@ async function iniciar() {
   $('salirCandado').onclick = salir;
   $('vInicio').onclick = () => vista('inicio');
   $('verValor').onclick = () => { verValor = !verValor; pintar(); };
-  andar(); setInterval(andar, 1000);
+  andar();
   $('buscar').oninput = $('fMarca').onchange = $('fMov').onchange = $('orden').onchange = $('fEstado').onchange = pintar;
   $('vista').onclick = () => { poner('vista', leer('vista') === 'lista' ? 'cuadricula' : 'lista'); pintar(); };
-  $('vMant').onclick = () => resumen('vMant', 'Taller', 'Taller', r => (r.mant || []).map(m => dia(m.fecha) + ', ' + m.tipo));
-  $('vDocs').onclick = () => resumen('vDocs', 'Papeles', 'Papeles', r => (r.docs || []).map(d => d.tipo + ': ' + d.nombre));
-  $('vAcc').onclick = () => resumen('vAcc', 'Correas y recambios', 'Correas', r => (r.acc || []).map(x => [x.tipo, x.marca, x.color].filter(Boolean).join(', ')));
+  $('vReg').onclick = () => registros();
   $('vAjustes').onclick = ajustes;
   $('desbloquear').onclick = async () => { if (await pedirFaceID()) { $('candado').hidden = true; cargar(); } };
   recogerRespuesta();

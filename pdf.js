@@ -1,5 +1,5 @@
-// Dossier y catálogo en PDF
-const limpio = t => String(t).replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e\xa0-\xff€]/g, '');
+// Informe de reloj y catálogo en PDF (A4, formato de expediente)
+const limpio = t => String(t ?? '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e\xa0-\xff€]/g, '');
 
 // Aplica el encuadre guardado, igual que en pantalla
 async function recortada(blob, aj) {
@@ -7,9 +7,9 @@ async function recortada(blob, aj) {
   img.src = u;
   try {
     await img.decode();
-    const S = 1200, c = document.createElement('canvas'), g = c.getContext('2d');
+    const S = 900, c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = c.height = S;
-    g.fillStyle = '#111114'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
     const k = S / Math.min(img.width, img.height);
     g.translate(S / 2 + aj.x * S / 100, S / 2 + aj.y * S / 100); g.rotate(aj.r * Math.PI / 180); g.scale(aj.z, aj.z);
     g.drawImage(img, -img.width * k / 2, -img.height * k / 2, img.width * k, img.height * k);
@@ -19,68 +19,130 @@ async function recortada(blob, aj) {
 async function fotoPDF({ id, ajuste }) {
   let blob = await bajar(id);
   if (ajuste) blob = await recortada(blob, ajuste);
-  const u = await new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = mal; f.readAsDataURL(blob); });
-  return u;
+  return new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = mal; f.readAsDataURL(blob); });
 }
 
 async function componerPDF(relojes) {
   const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  const oro = [150, 122, 68], negro = [20, 20, 22];
-  let y = 20;
-  const hueco = alto => { if (y + alto > 282) { doc.addPage(); y = 20; } };
-  const texto = (t, tam = 11, color = negro, fuente = 'helvetica', sangria = 0) => {
-    doc.setFont(fuente, 'normal').setFontSize(tam).setTextColor(...color);
-    for (const linea of doc.splitTextToSize(limpio(t), 174 - sangria)) { hueco(tam * 0.5); doc.text(linea, 18 + sangria, y); y += tam * 0.48; }
+  const TINTA = [28, 28, 32], GRIS = [105, 105, 110], LINEA = [205, 205, 208], ORO = [128, 102, 52];
+  const X = 18, ANCHO = 174, FIN = 278;
+  const hoy = new Date().toLocaleDateString('es-ES');
+  let y;
+  const letra = (tam, color = TINTA, estilo = 'normal', fuente = 'helvetica') => doc.setFont(fuente, estilo).setFontSize(tam).setTextColor(...color);
+  const raya = (yy, x = X, ancho = ANCHO, color = LINEA) => doc.setDrawColor(...color).setLineWidth(0.2).line(x, yy, x + ancho, yy);
+  const cabecera = titulo => {
+    letra(13, TINTA, 'normal', 'times'); doc.text('MY WATCHES', X, 16, { charSpace: 0.8 });
+    letra(8.5, GRIS); doc.text(limpio(titulo), 192, 13, { align: 'right' }); doc.text('Fecha de emisión: ' + hoy, 192, 17.5, { align: 'right' });
+    doc.setDrawColor(...TINTA).setLineWidth(0.6).line(X, 21, 192, 21);
+    y = 31;
   };
-  const titulo = t => { y += 5; hueco(25); texto(t, 14, oro, 'times'); doc.setDrawColor(...oro).line(18, y - 3, 192, y - 3); y += 4; };
-  const campos = (lista, x) => {
-    for (const [k, etiqueta, tipo] of lista) if (x[k]) { texto(etiqueta, 8, [110, 110, 110]); texto(tipo === 'date' ? dia(x[k]) : x[k]); y += 1.5; }
-  };
-  const colocar = (datos, x, yy, ancho, alto) => {
-    const p = doc.getImageProperties(datos), k = Math.min(ancho / p.width, alto / p.height);
-    doc.addImage(datos, p.fileType, x + (ancho - p.width * k) / 2, yy, p.width * k, p.height * k);
-    return p.height * k;
-  };
-  const rejilla = async fotos => {
-    for (let i = 0; i < (fotos || []).length; i += 2) {
-      hueco(66);
-      for (const [n, f] of fotos.slice(i, i + 2).entries()) {
-        const x = 18 + n * 89;
-        colocar(await fotoPDF(f), x, y, 85, 58);
-        doc.setFontSize(8).setTextColor(110).text(limpio(f.tipo || ''), x + 42.5, y + 62, { align: 'center' });
+  const pagina = () => { doc.addPage(); cabecera('Expediente del reloj'); };
+  const hueco = alto => { if (y + alto > FIN) pagina(); };
+  const seccion = t => { hueco(22); y += 4; letra(10.5, ORO, 'bold'); doc.text(t, X, y); raya(y + 2, X, ANCHO, ORO); y += 7; };
+
+  // Tabla con cabecera opcional; repite la cabecera al cambiar de página
+  const tabla = (anchos, filas, titulos, x = X) => {
+    const total = anchos.reduce((s, n) => s + n, 0);
+    const encabezado = () => {
+      if (!titulos) return;
+      letra(8, GRIS, 'bold');
+      let cx = x; titulos.forEach((t, i) => { doc.text(t, cx + 1, y); cx += anchos[i]; });
+      raya(y + 2, x, total, TINTA); y += 6.5;
+    };
+    hueco(16); encabezado();
+    for (const fila of filas) {
+      letra(9);
+      const celdas = fila.map((v, i) => doc.splitTextToSize(limpio(v), anchos[i] - 3));
+      let resto = Math.max(...celdas.map(c => c.length)), desde = 0;
+      while (resto > 0) {
+        let caben = Math.floor((FIN - y - 1) / 4.2);
+        if (caben < 1) { pagina(); encabezado(); caben = Math.floor((FIN - y - 1) / 4.2); }
+        const n = Math.min(resto, caben);
+        let cx = x;
+        celdas.forEach((c, i) => {
+          letra(9, !titulos && i === 0 && anchos.length > 1 ? GRIS : TINTA);
+          c.slice(desde, desde + n).forEach((l, k) => doc.text(l, cx + 1, y + k * 4.2));
+          cx += anchos[i];
+        });
+        y += n * 4.2; desde += n; resto -= n;
+        if (!resto) raya(y - 2, x, total);
+        y += 2.5;
       }
-      y += 67;
     }
   };
+  const pares = (campos, r) => campos.filter(c => r[c[0]] && c[2] !== 'area').map(([k, etiqueta, tipo]) => [etiqueta, tipo === 'date' ? dia(r[k]) : r[k]]);
+  const foto = async (f, x, yy, ancho, alto) => {
+    const datos = await fotoPDF(f), p = doc.getImageProperties(datos), k = Math.min(ancho / p.width, alto / p.height);
+    doc.addImage(datos, p.fileType, x + (ancho - p.width * k) / 2, yy + (alto - p.height * k) / 2, p.width * k, p.height * k);
+    doc.setDrawColor(...LINEA).setLineWidth(0.2).rect(x, yy, ancho, alto);
+  };
 
-  doc.setFillColor(...negro).rect(0, 0, 210, 297, 'F');
-  doc.setFont('times', 'normal').setTextColor(205, 179, 124).setFontSize(34).text('MY WATCHES', 105, 125, { align: 'center', charSpace: 2 });
-  doc.setFontSize(14).setTextColor(243, 239, 230).text('Mi colección privada', 105, 138, { align: 'center' });
-  if (relojes.length === 1) doc.text(doc.splitTextToSize(limpio(relojes[0].marca + ' ' + relojes[0].modelo), 160), 105, 170, { align: 'center' });
-  else doc.text(relojes.length + ' relojes', 105, 170, { align: 'center' });
-  doc.setFontSize(10).text(new Date().toLocaleDateString('es-ES'), 105, 270, { align: 'center' });
+  const catalogo = relojes.length > 1;
+  if (catalogo) {
+    cabecera('Catálogo de la colección');
+    letra(18, TINTA, 'normal', 'times'); doc.text('Relación de relojes', X, y); y += 10;
+    tabla([10, 34, 56, 38, 36], relojes.map((r, i) => [i + 1, r.marca, r.modelo, r.referencia || '-', r.serie || '-']), ['N.º', 'Marca', 'Modelo', 'Referencia', 'N.º de serie']);
+    y += 4; letra(9, GRIS); hueco(6); doc.text('Total de piezas: ' + relojes.length, X, y);
+  }
 
-  for (const r of relojes) {
-    doc.addPage(); y = 22;
-    texto(r.marca, 24, negro, 'times'); texto(r.modelo, 16, oro, 'times'); y += 4;
-    const p = portada(r);
-    if (p) y += colocar(await fotoPDF(p), 18, y, 174, 110) + 6;
-    for (const [nombre, lista] of SECCIONES) if (lista.some(c => r[c[0]])) { titulo(nombre); campos(lista, r); }
-    const otras = (r.fotos || []).filter(f => f !== p);
-    if (otras.length) { titulo('Galería'); await rejilla(otras); }
-    if (r.acc?.length) { titulo('Correas y recambios'); for (const a of r.acc) { campos(ACC, a); await rejilla(a.fotos); y += 4; } }
-    if (r.docs?.length) { titulo('Documentación registrada'); for (const d of r.docs) texto('• ' + d.tipo + ': ' + d.nombre + ' (' + dia(d.fecha) + ')'); }
+  for (const [n, r] of relojes.entries()) {
+    if (catalogo || n) doc.addPage();
+    cabecera(catalogo ? 'Ficha ' + (n + 1) + ' de ' + relojes.length : 'Informe de reloj');
+    letra(18, TINTA, 'normal', 'times');
+    for (const l of doc.splitTextToSize(limpio(r.marca + ' ' + r.modelo), ANCHO)) { doc.text(l, X, y); y += 8; }
+    y += 1;
+    // Bloque principal: datos de identificación y fotografía pequeña a la derecha
+    const inicio = y, p = portada(r);
+    const [identificacion, ...otras] = SECCIONES;
+    tabla(p ? [42, 72] : [50, 124], pares(identificacion[1], r));
+    if (p) {
+      const despues = y, paginas = doc.getNumberOfPages();
+      await foto(p, 140, inicio - 3, 52, 52);
+      y = paginas === doc.getNumberOfPages() ? Math.max(despues, inicio + 54) : despues;
+    }
+    for (const [nombre, lista] of otras) {
+      const filas = pares(lista, r);
+      if (filas.length) { seccion(nombre); tabla([58, 116], filas); }
+      for (const [k, etiqueta, tipo] of lista) if (tipo === 'area' && r[k]) { seccion(etiqueta); tabla([ANCHO], [[r[k]]]); }
+    }
     if (r.mant?.length) {
-      titulo('Historial de mantenimientos');
-      for (const m of [...r.mant].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
-        campos(MANT, m);
-        for (const d of m.docs || []) texto('Justificante: ' + d.nombre, 9);
-        await rejilla(m.fotos); y += 4;
+      seccion('Historial de mantenimiento');
+      tabla([22, 34, 62, 34, 22], [...r.mant].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(m => [
+        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n') || '-',
+        m.relojero || '-', m.importe ? m.importe + ' ' + (m.moneda || '') : '-']), ['Fecha', 'Intervención', 'Descripción', 'Taller', 'Importe']);
+    }
+    if (r.acc?.length) {
+      seccion('Correas y recambios');
+      tabla([30, 34, 60, 26, 24], r.acc.map(a => [a.tipo, a.marca || '-',
+        [a.material, a.color, a.original, a.estado, a.observaciones, a.fecha && 'Adquirido: ' + dia(a.fecha)].filter(Boolean).join(', ') || '-',
+        a.precio ? a.precio + ' ' + (a.moneda || '') : '-', (a.fotos || []).length ? 'Ver anexo' : '-']), ['Tipo', 'Marca', 'Detalle', 'Precio', 'Fotos']);
+    }
+    const docs = [...(r.docs || []), ...(r.mant || []).flatMap(m => m.docs || [])];
+    if (docs.length) {
+      seccion('Documentación registrada');
+      tabla([55, 90, 29], docs.map(d => [d.tipo || '-', d.nombre, dia(d.fecha)]), ['Tipo', 'Archivo', 'Añadido']);
+    }
+    const anexo = [
+      ...(r.fotos || []).filter(f => f !== p).map(f => [f, f.tipo || 'Fotografía']),
+      ...(r.acc || []).flatMap(a => (a.fotos || []).map(f => [f, a.tipo])),
+      ...(r.mant || []).flatMap(m => (m.fotos || []).map(f => [f, m.tipo + ' ' + dia(m.fecha)]))];
+    if (anexo.length) {
+      hueco(62); seccion('Anexo fotográfico');
+      for (let i = 0; i < anexo.length; i += 3) {
+        hueco(52);
+        for (const [c, [f, pie]] of anexo.slice(i, i + 3).entries()) {
+          await foto(f, X + c * 59.5, y - 2, 55, 44);
+          letra(8, GRIS); doc.text(limpio(pie), X + c * 59.5 + 27.5, y + 46, { align: 'center' });
+        }
+        y += 52;
       }
     }
   }
-  const n = doc.getNumberOfPages();
-  for (let i = 2; i <= n; i++) { doc.setPage(i); doc.setFontSize(8).setTextColor(130).text('MY WATCHES · ' + i + ' / ' + n, 105, 291, { align: 'center' }); }
+  const total = doc.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i); raya(284); letra(8, GRIS);
+    doc.text('Documento privado y confidencial', X, 289); doc.text('Página ' + i + ' de ' + total, 192, 289, { align: 'right' });
+  }
   return doc;
 }
 
@@ -89,7 +151,7 @@ async function crearPDF(relojes) {
   aviso('Creando el PDF…');
   try {
     const doc = await componerPDF(relojes);
-    const nombre = relojes.length === 1 ? 'dossier-' + (relojes[0].marca + '-' + relojes[0].modelo).replace(/[^\p{L}\p{N}]+/gu, '-') : 'catalogo-my-watches';
+    const nombre = relojes.length === 1 ? 'informe-' + (relojes[0].marca + '-' + relojes[0].modelo).replace(/[^\p{L}\p{N}]+/gu, '-') : 'catalogo-my-watches';
     entregar(doc.output('blob'), nombre + '.pdf');
     aviso('');
   } catch (e) { aviso('No se pudo crear el PDF: ' + e.message); }
