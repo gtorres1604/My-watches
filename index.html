@@ -84,6 +84,17 @@ nav button[aria-current=page],#nuevo{color:var(--champan)}
 #visor{position:fixed;inset:0;background:var(--fondo);overflow:auto;padding:calc(env(safe-area-inset-top) + 14px) 20px 32px;z-index:9}
 #visor img{width:100%;border-radius:12px}#visor .editor img{border-radius:0}#visor a{display:block;text-align:center;color:var(--champan);padding:14px}#visor button{margin-top:8px}
 #visor .barra-editar button{margin:0}
+/* Esferas con índices */
+.marco{border-radius:50%;overflow:visible;background:none}
+.marco::before{content:"";position:absolute;inset:0;border-radius:50%;
+background:repeating-conic-gradient(from -.6deg,var(--champan) 0 1.2deg,transparent 1.2deg 30deg),repeating-conic-gradient(from -.3deg,#d8bf8a66 0 .6deg,transparent .6deg 6deg);
+-webkit-mask:radial-gradient(closest-side,transparent 90%,#000 91%);mask:radial-gradient(closest-side,transparent 90%,#000 91%)}
+.cara{inset:9%;border-radius:50%;background:radial-gradient(circle,#2a2b30,#111114);box-shadow:0 0 0 2px #d8bf8a55,0 10px 22px #000a}
+#lista.cuadricula{gap:1px;background:var(--canto);border:1px solid var(--canto);border-radius:22px;overflow:hidden;margin-top:8px}
+.cuadricula li{background:var(--caja);padding:14px 12px 16px;text-align:center}
+.cuadricula li:last-child:nth-child(odd){grid-column:1/-1}.cuadricula li:last-child:nth-child(odd) .marco{width:62%;margin:auto}
+.retrato{text-align:center}.retrato .marco{width:min(82%,320px);max-height:none;margin:4px auto 14px}
+.editor{border:0}
 </style>
 </head>
 <body>
@@ -122,7 +133,7 @@ nav button[aria-current=page],#nuevo{color:var(--champan)}
 <div id="visor" hidden></div>
 <script src="jspdf.min.js"></script>
 <script src="fflate.min.js"></script>
-<script src="pdf.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="pdf.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

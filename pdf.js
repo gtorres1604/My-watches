@@ -22,6 +22,34 @@ async function fotoPDF({ id, ajuste }) {
   return new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = mal; f.readAsDataURL(blob); });
 }
 
+// Foto circular con los índices de un reloj, para la portada
+async function medallon(f) {
+  const S = 900, c = document.createElement('canvas'), g = c.getContext('2d'), M = S / 2;
+  c.width = c.height = S;
+  g.fillStyle = '#141418'; g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#d8bf8a';
+  for (let i = 0; i < 60; i++) {
+    const a = i * Math.PI / 30, hora = i % 5 === 0;
+    g.lineWidth = hora ? 8 : 2.5; g.globalAlpha = hora ? 1 : 0.55;
+    g.beginPath();
+    g.moveTo(M + Math.sin(a) * (M - (hora ? 62 : 46)), M - Math.cos(a) * (M - (hora ? 62 : 46)));
+    g.lineTo(M + Math.sin(a) * (M - 12), M - Math.cos(a) * (M - 12));
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  const R = M - 95;
+  if (f) {
+    const img = new Image(); img.src = await fotoPDF(f); await img.decode();
+    // el encuadre ya viene aplicado; se recorta al cuadrado central
+    const lado = Math.min(img.width, img.height);
+    g.save(); g.beginPath(); g.arc(M, M, R, 0, 2 * Math.PI); g.clip();
+    g.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, M - R, M - R, 2 * R, 2 * R);
+    g.restore();
+  }
+  g.lineWidth = 5; g.beginPath(); g.arc(M, M, R, 0, 2 * Math.PI); g.stroke();
+  return c.toDataURL('image/png');
+}
+
 async function componerPDF(relojes) {
   const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const TINTA = [28, 28, 32], GRIS = [105, 105, 110], LINEA = [205, 205, 208], ORO = [128, 102, 52];
@@ -78,7 +106,41 @@ async function componerPDF(relojes) {
   };
 
   const catalogo = relojes.length > 1;
+  const portadaPDF = async () => {
+    const CHAMPAN = [216, 191, 138], MARFIL = [243, 238, 225], HUMO = [165, 160, 150];
+    const centro = (t, yy, tam, color, fuente = 'times', espaciado = 0) => {
+      letra(tam, color, 'normal', fuente);
+      // el centrado de jsPDF no tiene en cuenta el espaciado entre letras
+      doc.text(t, 105 - (doc.getTextWidth(t) + espaciado * (t.length - 1)) / 2, yy, { charSpace: espaciado });
+    };
+    doc.setFillColor(20, 20, 24).rect(0, 0, 210, 297, 'F');
+    doc.setDrawColor(...CHAMPAN).setLineWidth(0.6).rect(11, 11, 188, 275);
+    doc.setLineWidth(0.2).rect(13.5, 13.5, 183, 270);
+    centro('MY WATCHES', 45, 30, CHAMPAN, 'times', 3);
+    centro('Mi colección privada', 55, 12, HUMO);
+    doc.setDrawColor(...CHAMPAN).setLineWidth(0.3).line(85, 64, 125, 64);
+    const unico = !catalogo && relojes[0];
+    const foto1 = unico ? portada(unico) : relojes.map(portada).find(Boolean);
+    doc.addImage(await medallon(foto1), 'PNG', 45, 76, 120, 120, undefined, 'FAST');
+    let yy = 215;
+    if (unico) {
+      letra(25, MARFIL, 'normal', 'times');
+      for (const l of doc.splitTextToSize(limpio(unico.marca), 160).slice(0, 2)) { centro(l, yy, 25, MARFIL); yy += 10; }
+      letra(15, CHAMPAN, 'normal', 'times');
+      for (const l of doc.splitTextToSize(limpio(unico.modelo), 160).slice(0, 2)) { centro(l, yy, 15, CHAMPAN); yy += 7; }
+      const detalle = [unico.referencia && 'Referencia ' + unico.referencia, unico.serie && 'N.º de serie ' + unico.serie].filter(Boolean).join('     ');
+      if (detalle) centro(limpio(detalle), yy + 3, 10, HUMO);
+    } else {
+      centro('Catálogo de la colección', yy, 23, MARFIL);
+      centro(relojes.length + ' relojes', yy + 11, 13, CHAMPAN);
+    }
+    centro(unico ? 'Informe de reloj' : 'Catálogo', 261, 11, MARFIL);
+    centro(new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }), 268, 9.5, HUMO);
+    centro('Documento privado y confidencial', 275, 8, HUMO, 'helvetica');
+  };
+  await portadaPDF();
   if (catalogo) {
+    doc.addPage();
     cabecera('Catálogo de la colección');
     letra(18, TINTA, 'normal', 'times'); doc.text('Relación de relojes', X, y); y += 10;
     tabla([10, 34, 56, 38, 36], relojes.map((r, i) => [i + 1, r.marca, r.modelo, r.referencia || '-', r.serie || '-']), ['N.º', 'Marca', 'Modelo', 'Referencia', 'N.º de serie']);
@@ -86,7 +148,7 @@ async function componerPDF(relojes) {
   }
 
   for (const [n, r] of relojes.entries()) {
-    if (catalogo || n) doc.addPage();
+    doc.addPage();
     cabecera(catalogo ? 'Ficha ' + (n + 1) + ' de ' + relojes.length : 'Informe de reloj');
     letra(18, TINTA, 'normal', 'times');
     for (const l of doc.splitTextToSize(limpio(r.marca + ' ' + r.modelo), ANCHO)) { doc.text(l, X, y); y += 8; }
@@ -139,9 +201,9 @@ async function componerPDF(relojes) {
     }
   }
   const total = doc.getNumberOfPages();
-  for (let i = 1; i <= total; i++) {
+  for (let i = 2; i <= total; i++) {
     doc.setPage(i); raya(284); letra(8, GRIS);
-    doc.text('Documento privado y confidencial', X, 289); doc.text('Página ' + i + ' de ' + total, 192, 289, { align: 'right' });
+    doc.text('Documento privado y confidencial', X, 289); doc.text('Página ' + (i - 1) + ' de ' + (total - 1), 192, 289, { align: 'right' });
   }
   return doc;
 }
