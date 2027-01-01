@@ -67,7 +67,7 @@ async function miniatura(f, iniciales) {
   return c.toDataURL('image/jpeg', 0.9);
 }
 
-async function componerPDF(relojes) {
+async function componerPDF(relojes, comoCatalogo) {
   const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const TINTA = [28, 28, 32], GRIS = [105, 105, 110], LINEA = [205, 205, 208], ORO = [128, 102, 52];
   const X = 18, ANCHO = 174, FIN = 278;
@@ -89,6 +89,13 @@ async function componerPDF(relojes) {
 
   // Tabla con cabecera opcional; repite la cabecera al cambiar de página
   const tabla = (anchos, filas, titulos, x = X) => {
+    if (titulos) {
+      const usadas = anchos.map((_, i) => i).filter(i => filas.some(f => f[i]));
+      const libre = anchos.reduce((s, n, i) => usadas.includes(i) ? s : s + n, 0);
+      const nuevos = usadas.map(i => anchos[i]);
+      nuevos[nuevos.indexOf(Math.max(...nuevos))] += libre;
+      anchos = nuevos; titulos = usadas.map(i => titulos[i]); filas = filas.map(f => usadas.map(i => f[i] || ''));
+    }
     const total = anchos.reduce((s, n) => s + n, 0);
     const encabezado = () => {
       if (!titulos) return;
@@ -117,14 +124,14 @@ async function componerPDF(relojes) {
       }
     }
   };
-  const pares = (campos, r) => campos.filter(c => r[c[0]] && c[2] !== 'area').map(([k, etiqueta, tipo]) => [etiqueta, tipo === 'date' ? dia(r[k]) : r[k]]);
+  const pares = (campos, r) => presentables(campos, r).filter(c => c[2] !== 'area').map(([etiqueta, valor]) => [etiqueta, valor]);
   const foto = async (f, x, yy, ancho, alto) => {
     const datos = await fotoPDF(f), p = doc.getImageProperties(datos), k = Math.min(ancho / p.width, alto / p.height);
     doc.addImage(datos, p.fileType, x + (ancho - p.width * k) / 2, yy + (alto - p.height * k) / 2, p.width * k, p.height * k);
     doc.setDrawColor(...LINEA).setLineWidth(0.2).rect(x, yy, ancho, alto);
   };
 
-  const catalogo = relojes.length > 1;
+  const catalogo = comoCatalogo || relojes.length > 1;
   const portadaPDF = async () => {
     const CHAMPAN = [216, 191, 138], MARFIL = [243, 238, 225], HUMO = [165, 160, 150];
     const centro = (t, yy, tam, color, fuente = 'times', espaciado = 0) => {
@@ -149,6 +156,7 @@ async function componerPDF(relojes) {
       for (const l of doc.splitTextToSize(limpio(unico.marca), 160).slice(0, 2)) { centro(l, yy, 25, MARFIL); yy += 10; }
       letra(15, CHAMPAN, 'normal', 'times');
       for (const l of doc.splitTextToSize(limpio(unico.modelo), 160).slice(0, 2)) { centro(l, yy, 15, CHAMPAN); yy += 7; }
+      if (unico.mote) { letra(11, HUMO, 'italic', 'times'); centro(limpio('"' + unico.mote + '"'), yy + 1, 11, HUMO); yy += 7; }
       const detalle = [unico.referencia && 'Referencia ' + unico.referencia, unico.serie && 'N.º de serie ' + unico.serie].filter(Boolean).join('     ');
       if (detalle) centro(limpio(detalle), yy + 3, 10, HUMO);
     } else {
@@ -189,6 +197,7 @@ async function componerPDF(relojes) {
     letra(18, TINTA, 'normal', 'times');
     for (const l of doc.splitTextToSize(limpio(r.marca + ' ' + r.modelo), ANCHO)) { doc.text(l, X, y); y += 8; }
     y += 1;
+    if (r.mote) { letra(11, GRIS, 'italic', 'times'); doc.text(limpio('"' + r.mote + '"'), X, y - 2); y += 5; }
     // Bloque principal: datos de identificación y fotografía pequeña a la derecha
     const inicio = y, p = portada(r);
     const [identificacion, ...otras] = SECCIONES;
@@ -206,19 +215,24 @@ async function componerPDF(relojes) {
     if (r.mant?.length) {
       seccion('Historial de mantenimiento');
       tabla([22, 34, 62, 34, 22], [...r.mant].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(m => [
-        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n') || '-',
-        m.relojero || '-', m.importe ? m.importe + ' ' + (m.moneda || '') : '-']), ['Fecha', 'Intervención', 'Descripción', 'Taller', 'Importe']);
+        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n'),
+        m.relojero, m.importe ? m.importe + ' ' + (m.moneda || '') : '']), ['Fecha', 'Intervención', 'Descripción', 'Taller', 'Importe']);
+    }
+    const talleres = relojerias().filter(t => (r.mant || []).some(m => m.relojero === t.nombre) && (t.telefono || t.direccion || t.email || t.web));
+    if (talleres.length) {
+      seccion('Relojerías');
+      tabla([40, 30, 62, 42], talleres.map(t => [t.nombre, t.telefono, t.direccion, t.email || t.web]), ['Nombre', 'Teléfono', 'Dirección', 'Contacto']);
     }
     if (r.acc?.length) {
       seccion('Correas y recambios');
-      tabla([30, 34, 60, 26, 24], r.acc.map(a => [a.tipo, a.marca || '-',
-        [a.material, a.color, a.original, a.estado, a.observaciones, a.fecha && 'Adquirido: ' + dia(a.fecha)].filter(Boolean).join(', ') || '-',
-        a.precio ? a.precio + ' ' + (a.moneda || '') : '-', (a.fotos || []).length ? 'Ver anexo' : '-']), ['Tipo', 'Marca', 'Detalle', 'Precio', 'Fotos']);
+      tabla([30, 34, 60, 26, 24], r.acc.map(a => [a.tipo, a.marca,
+        [a.referencia && 'Ref. ' + a.referencia, a.material, a.color, a.original, a.estado, a.observaciones, a.fecha && 'Adquirido: ' + dia(a.fecha)].filter(Boolean).join(', '),
+        a.precio ? a.precio + ' ' + (a.moneda || '') : '', (a.fotos || []).length ? 'Ver anexo' : '']), ['Tipo', 'Marca', 'Detalle', 'Precio', 'Fotos']);
     }
     const docs = [...(r.docs || []), ...(r.mant || []).flatMap(m => m.docs || [])];
     if (docs.length) {
       seccion('Documentación registrada');
-      tabla([55, 90, 29], docs.map(d => [d.tipo || '-', d.nombre, dia(d.fecha)]), ['Tipo', 'Archivo', 'Añadido']);
+      tabla([55, 90, 29], docs.map(d => [d.tipo, d.nombre, dia(d.fecha)]), ['Tipo', 'Archivo', 'Añadido']);
     }
     const anexo = [
       ...(r.fotos || []).filter(f => f !== p).map(f => [f, f.tipo || 'Fotografía']),
@@ -249,12 +263,12 @@ async function componerPDF(relojes) {
   return doc;
 }
 
-async function crearPDF(relojes) {
+async function crearPDF(relojes, comoCatalogo) {
   if (!relojes.length) return aviso('No hay relojes para incluir.');
   aviso('Creando el PDF…');
   try {
-    const doc = await componerPDF(relojes);
-    const nombre = relojes.length === 1 ? 'informe-' + (relojes[0].marca + '-' + relojes[0].modelo).replace(/[^\p{L}\p{N}]+/gu, '-') : 'catalogo-my-watches';
+    const doc = await componerPDF(relojes, comoCatalogo);
+    const nombre = relojes.length === 1 && !comoCatalogo ? 'informe-' + (relojes[0].marca + '-' + relojes[0].modelo).replace(/[^\p{L}\p{N}]+/gu, '-') : 'catalogo-my-watches';
     entregar(doc.output('blob'), nombre + '.pdf');
     aviso('');
   } catch (e) { aviso('No se pudo crear el PDF: ' + e.message); }

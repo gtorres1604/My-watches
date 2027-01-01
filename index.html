@@ -177,12 +177,30 @@ nav .lateral{display:flex;margin-top:auto}nav .marca{display:block;font:500 17px
 .destacado.tarjeta.cristal{padding:22px 18px 20px;margin-bottom:14px;text-align:center}
 .carrusel>.tarjeta.cristal{flex:0 0 150px;text-align:center;padding:12px}
 .retrato .fila button{padding:10px 8px;font-size:15px}
+/* Fondo de pantalla opcional */
+#papel,#velo{display:none;position:fixed;z-index:-1;pointer-events:none}
+.con-fondo #papel{display:block;inset:-40px;background:center/cover no-repeat;filter:blur(10px)}
+.con-fondo #velo{display:block;inset:0;background:var(--fondo);opacity:.62}
+:root.con-fondo[data-tema=claro] #velo{opacity:.7}
+.con-fondo body::before{display:none}
+.con-fondo section,.con-fondo .cristal,.con-fondo #lista li,.con-fondo input,.con-fondo select,.con-fondo textarea,.con-fondo .sec,.con-fondo .chico:not(.elegido){background-color:var(--cristal2)}
+.directo{margin-top:8px}
+.contactos{display:flex;flex-direction:column;gap:2px;margin:6px 0}.contacto{color:var(--champan);padding:6px 0;overflow-wrap:anywhere}
+.pestanas{overflow-x:auto;scrollbar-width:none}
+#avisos:not(:empty){margin-top:14px}
+.mote{font:italic 18px var(--titulo);color:var(--champan)!important;margin:-8px 0 14px!important}
+fieldset.chips{border:0;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:8px}.chips legend{font-size:14px;color:var(--humo);margin-bottom:6px}
+.chips label{margin:0;position:relative}.chips input{position:absolute;opacity:0;width:100%;height:100%;margin:0}
+.chips span{display:block;padding:8px 13px;border-radius:999px;border:1px solid var(--borde);color:var(--tinta)}
+.chips input:checked+span{background:var(--champan);border-color:var(--champan);color:var(--sobre)}.chips input:focus-visible+span{outline:2px solid var(--champan);outline-offset:2px}
+#ajustar svg{width:28px;height:28px}
 </style>
 </head>
 <body>
+<div id="papel" aria-hidden="true"></div><div id="velo" aria-hidden="true"></div>
 <main>
 <header id="cabecera"><div><h1>MY WATCHES</h1><p>Mi colección privada</p></div><svg id="reloj" viewBox="0 0 100 100" aria-hidden="true" stroke-linecap="round"><circle cx="50" cy="50" r="48" fill="#0d0d0f" stroke="#d8bf8a" stroke-width="2"/><g stroke="#d8bf8a" stroke-width="1.6"><line x1="50" y1="6" x2="50" y2="14" transform="rotate(0 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(30 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(60 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(90 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(120 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(150 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(180 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(210 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(240 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(270 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(300 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(330 50 50)"/></g>
-<line id="hh" x1="50" y1="50" x2="50" y2="27" stroke="#f1ead9" stroke-width="4"/><line id="mm" x1="50" y1="50" x2="50" y2="15" stroke="#f1ead9" stroke-width="2.4"/><line id="ss" x1="50" y1="60" x2="50" y2="11" stroke="#d4553c" stroke-width="1.2"/><circle cx="50" cy="50" r="3" fill="#d4553c"/></svg><button type="button" id="ajustar" class="sec" aria-label="Ajustes" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button></header>
+<line id="hh" x1="50" y1="50" x2="50" y2="27" stroke="#f1ead9" stroke-width="4"/><line id="mm" x1="50" y1="50" x2="50" y2="15" stroke="#f1ead9" stroke-width="2.4"/><line id="ss" x1="50" y1="60" x2="50" y2="11" stroke="#d4553c" stroke-width="1.2"/><circle cx="50" cy="50" r="3" fill="#d4553c"/></svg><button type="button" id="ajustar" class="sec" aria-label="Ajustes" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.37 3.96 L10.81 1.27 L13.19 1.27 L13.63 3.96 L15.41 4.54 L17.35 2.62 L19.27 4.01 L18.04 6.46 L19.14 7.97 L21.84 7.56 L22.58 9.81 L20.15 11.07 L20.15 12.93 L22.58 14.19 L21.84 16.44 L19.14 16.03 L18.04 17.54 L19.27 19.99 L17.35 21.38 L15.41 19.46 L13.63 20.04 L13.19 22.73 L10.81 22.73 L10.37 20.04 L8.59 19.46 L6.65 21.38 L4.73 19.99 L5.96 17.54 L4.86 16.03 L2.16 16.44 L1.42 14.19 L3.85 12.93 L3.85 11.07 L1.42 9.81 L2.16 7.56 L4.86 7.97 L5.96 6.46 L4.73 4.01 L6.65 2.62 L8.59 4.54Z"/><circle cx="12" cy="12" r="6"/><path d="M12.00 9.60L12.00 6.00M14.08 13.20L17.20 15.00M9.92 13.20L6.80 15.00"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="12" r=".9" style="fill:var(--segundero,#d4553c);stroke:none"/></svg></button></header>
 <p id="aviso" role="status"></p>
 
 <section id="acceso" hidden>
@@ -194,14 +212,15 @@ nav .lateral{display:flex;margin-top:auto}nav .marca{display:block;font:500 17px
 </section>
 
 <div id="coleccion" hidden>
-  <div id="dash"><div id="avisos"></div><div id="panel"></div></div>
+  <div id="dash"><div id="panel"></div><div id="avisos"></div></div>
   <div id="inicio" hidden>
     <h2>Colección</h2>
     <p id="total" class="total"></p>
+    <button type="button" id="pdfCol" class="sec" style="margin-bottom:12px">Descargar PDF de la colección</button>
     <input id="buscar" type="search" placeholder="Buscar marca, modelo o nº de serie" aria-label="Buscar">
     <div class="filtros">
       <select id="fMarca" aria-label="Marca"></select><select id="fMov" aria-label="Movimiento"></select>
-      <select id="fEstado" aria-label="Situación"><option value="">En colección</option><option value="v">Vendidos</option></select>
+      
       <select id="orden" aria-label="Orden"><option value="az">A → Z</option><option value="za">Z → A</option></select>
       <button type="button" id="vista" class="sec"></button><button type="button" id="verValor" class="sec">Ver valor</button>
     </div>
@@ -210,7 +229,7 @@ nav .lateral{display:flex;margin-top:auto}nav .marca{display:block;font:500 17px
   </div>
   <div id="ficha" hidden></div>
   <form id="formulario" hidden></form>
-  <nav id="barra"><span class="marca">MY WATCHES</span><button type="button" id="vDash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Inicio</button><button type="button" id="vInicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M9 6.5 10 2h4l1 4.5M9 17.5l1 4.5h4l1-4.5M12 9v3l2 1"/></svg>Colección</button><button type="button" id="nuevo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg>Añadir</button><button type="button" id="vReg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/></svg>Registros</button><button type="button" id="vEst"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Estadísticas</button><button type="button" id="vAjustes" class="lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>Ajustes</button></nav>
+  <nav id="barra"><span class="marca">MY WATCHES</span><button type="button" id="vDash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Inicio</button><button type="button" id="vInicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M9 6.5 10 2h4l1 4.5M9 17.5l1 4.5h4l1-4.5M12 9v3l2 1"/></svg>Colección</button><button type="button" id="nuevo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg>Añadir</button><button type="button" id="vReg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/></svg>Registros</button><button type="button" id="vEst"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Estadísticas</button><button type="button" id="vAjustes" class="lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.37 3.96 L10.81 1.27 L13.19 1.27 L13.63 3.96 L15.41 4.54 L17.35 2.62 L19.27 4.01 L18.04 6.46 L19.14 7.97 L21.84 7.56 L22.58 9.81 L20.15 11.07 L20.15 12.93 L22.58 14.19 L21.84 16.44 L19.14 16.03 L18.04 17.54 L19.27 19.99 L17.35 21.38 L15.41 19.46 L13.63 20.04 L13.19 22.73 L10.81 22.73 L10.37 20.04 L8.59 19.46 L6.65 21.38 L4.73 19.99 L5.96 17.54 L4.86 16.03 L2.16 16.44 L1.42 14.19 L3.85 12.93 L3.85 11.07 L1.42 9.81 L2.16 7.56 L4.86 7.97 L5.96 6.46 L4.73 4.01 L6.65 2.62 L8.59 4.54Z"/><circle cx="12" cy="12" r="6"/><path d="M12.00 9.60L12.00 6.00M14.08 13.20L17.20 15.00M9.92 13.20L6.80 15.00"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="12" r=".9" style="fill:var(--segundero,#d4553c);stroke:none"/></svg>Ajustes</button></nav>
 </div>
   <section id="candado" hidden><button id="desbloquear">Desbloquear con Face ID</button><button id="salirCandado" class="sec">Cerrar sesión</button></section>
 </main>
@@ -218,7 +237,7 @@ nav .lateral{display:flex;margin-top:auto}nav .marca{display:block;font:500 17px
 <div id="dialogo" role="alertdialog" aria-modal="true" hidden></div>
 <script src="jspdf.min.js"></script>
 <script src="fflate.min.js"></script>
-<script src="pdf.js?v=12"></script>
-<script src="app.js?v=9"></script>
+<script src="pdf.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
