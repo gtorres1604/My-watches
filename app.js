@@ -10,8 +10,11 @@ const poner = (k, v) => localStorage.setItem('mw_' + k, v);
 const quitar = k => localStorage.removeItem('mw_' + k);
 const aviso = t => $('aviso').textContent = t;
 
+// ID de cliente: identifica a la app, no a la persona; no es una contraseña.
+const CLIENTE_FIJO = '614845491635-md3jnmn3q34u6d2cjeosm0516ud3smcf.apps.googleusercontent.com';
 function entrar() {
-  const id = $('cliente').value.trim();
+  if (!navigator.onLine) return aviso('Sin conexión: para entrar con Google necesitas internet.');
+  const id = CLIENTE_FIJO || $('cliente').value.trim();
   if (!id.endsWith('.apps.googleusercontent.com')) return aviso('Pega el ID de cliente completo.');
   const estado = crypto.randomUUID();
   poner('cliente', id); poner('estado', estado);
@@ -37,7 +40,34 @@ function mostrar(dentro) {
   $('acceso').hidden = dentro;
 }
 
+let sinRed = false;
+const SOLO_CONSULTA = 'Sin conexión: puedes consultar, pero no guardar cambios.';
+const sesionValida = () => leer('token') && Date.now() < Number(leer('caduca'));
+async function guardarLocal() {
+  try { if (window.caches) await (await caches.open('mw')).put('./datos-locales.json', new Response(JSON.stringify(datos))); } catch {}
+}
+async function leerLocal() {
+  const r = window.caches && await (await caches.open('mw')).match('./datos-locales.json');
+  return r ? r.json() : null;
+}
+// Descarga en segundo plano las fotos y documentos que falten, para tenerlos sin conexión.
+async function guardarArchivos() {
+  if (!window.caches) return;
+  for (const a of [...datos.relojes, ...(datos.deseos || [])].flatMap(archivosDe)) {
+    if (sinRed || !sesionValida()) return;
+    try { await bajar(a.id); } catch {}
+  }
+}
+function modoSinRed(activo) {
+  sinRed = activo; $('sinred').hidden = !activo; $('nuevo').disabled = activo;
+}
+async function abrirSinRed() {
+  const local = await leerLocal();
+  if (!local) { mostrar(false); return aviso('Todavía no hay datos guardados en este móvil. Entra una vez con internet.'); }
+  mostrar(true); vista('dash'); datos = local; modoSinRed(true); pintar(); aviso('');
+}
 async function drive(url, opciones = {}) {
+  if (sinRed) throw new Error(SOLO_CONSULTA);
   const r = await fetch(url, { ...opciones, cache: 'no-store',
     headers: { ...opciones.headers, Authorization: 'Bearer ' + leer('token') } });
   if (r.status === 401) { cerrar(); throw new Error('La sesión ha caducado. Vuelve a entrar.'); }
@@ -90,7 +120,7 @@ const MANT = [['fecha','Fecha','date'],['tipo','Tipo de intervención',['Revisi�
   ['descripcion','Qué se ha hecho','area'],['relojero','Relojería o relojero','taller'],['importe','Importe','decimal'],['moneda','Moneda',MONEDAS],
   ['refFactura','Número de factura'],['garantiaMeses','Garantía (meses)','numeric'],['garantiaHasta','Garantía hasta','vence'],
   ['proxima','Próxima revisión','date'],['observaciones','Observaciones','area']];
-const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre','Eslabones','Corona','Otra pieza']],['marca','Marca'],['referencia','Referencia'],['tienda','Tienda'],['material','Material'],['color','Color'],
+const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre','Eslabones','Corona','Otra pieza']],['marca','Marca'],['referencia','Referencia'],['ancho','Ancho en mm (correas)','decimal'],['tienda','Tienda'],['material','Material'],['color','Color'],
   ['original','Original o compatible',['Original','Compatible']],['estado','Estado'],['fecha','Fecha de adquisición','date'],['precio','Precio','decimal'],['moneda','Moneda',MONEDAS],['observaciones','Observaciones','area']];
 const COMPLICACIONES = ['Fecha','Indicador de día','Gran fecha','Cronógrafo','Taquímetro','Telémetro','Pulsómetro','Fase lunar','GMT o doble huso','Hora mundial','Reserva de marcha','Calendario anual','Calendario perpetuo','Segundero pequeño','Alarma','Bisel giratorio','Tourbillon','Repetidor de minutos'];
 const TIPOS_FOTO = ['Principal','Esfera','Parte trasera','Tapa','Movimiento','Lateral','Cierre','Corona','Caja y estuche','Detalle'];
@@ -140,7 +170,7 @@ function cambiarTodo(cambio, mensaje = 'Guardado en tu Drive.') {
       const ultimos = await descargar();
       cambio(ultimos);
       await escribir(ultimos);
-      datos = ultimos; pintar(); aviso(mensaje);
+      datos = ultimos; guardarLocal(); pintar(); aviso(mensaje);
       return true;
     } catch (e) { aviso(e.message); return false; }
   });
@@ -665,6 +695,25 @@ function ficha(campos, x) {
 }
 function bloque(titulo, ...hijos) { const s = nuevoEl('section'); s.append(nuevoEl('h3', titulo), ...hijos); return s; }
 
+// Correas guardadas con otros relojes que tienen el mismo ancho que este
+const milimetros = v => parseFloat(String(v || '').replace(',', '.'));
+function compatibles(r) {
+  const ancho = milimetros(r.anchoCorrea);
+  if (!ancho) return bloque('Correas compatibles', nuevoEl('p', 'Añade el ancho de la correa en Editar ficha para ver cuáles de tus correas le sirven.'));
+  const caja = bloque('Correas compatibles (' + r.anchoCorrea + ' mm)');
+  for (const o of datos.relojes) {
+    if (o.id === r.id || o.ventaFecha) continue;
+    for (const a of o.acc || []) {
+      // si la correa no tiene ancho anotado, se toma el del reloj con el que está guardada
+      if (a.tipo !== 'Correa' || milimetros(a.ancho || o.anchoCorrea) !== ancho) continue;
+      const b = boton('', () => abrir(o.id), 'fila-reg cristal');
+      b.append(nuevoEl('b', ['Correa', a.marca, a.material, a.color].filter(Boolean).join(' ')), nuevoEl('small', 'Guardada con ' + o.marca + ' ' + o.modelo + (a.ancho ? '' : ' (ancho según ese reloj)')));
+      caja.append(b);
+    }
+  }
+  if (caja.children.length < 2) caja.append(nuevoEl('p', 'Ninguna correa de tus otros relojes tiene este ancho.'));
+  return caja;
+}
 const PESTANAS = ['Datos', 'Fotos', 'Documentos', 'Taller', 'Correas'];
 let actual = { id: null, pestana: 'Datos' };
 const vacio = (texto, etiqueta, accion) => { const d = nuevoEl('div', texto, 'vacio'); if (etiqueta) { d.append(nuevoEl('br'), boton(etiqueta, accion)); } return d; };
@@ -737,7 +786,7 @@ function abrir(id, pestana) {
       partes = [bloque('Documentación', ...(r.docs?.length ? listaDocs(id, r.docs) : [vacio('Guarda aquí facturas, certificados, garantías y manuales.')]), t, boton('Adjuntar documento', () => adjuntar(id, x => x, 'docs', 'image/*,application/pdf', () => ({ tipo: t.value }))))];
     } else if (nombre === 'Taller') {
       partes = entradas('mant', MANT, 'Intervención', [...(r.mant || [])].sort((a, b) => b.fecha.localeCompare(a.fecha)), true);
-    } else partes = entradas('acc', ACC, 'Accesorio', r.acc || [], false);
+    } else partes = [...entradas('acc', ACC, 'Accesorio', r.acc || [], false), compatibles(r)];
     cuerpo.replaceChildren(...partes);
     cuerpo.classList.remove('entra'); void cuerpo.offsetWidth; cuerpo.classList.add('entra');
   };
@@ -1306,7 +1355,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 22', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 23', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
@@ -1315,18 +1364,24 @@ function cerrar() { $('cabecera').hidden = false; $('ajustar').hidden = true; $(
 async function salir() {
   cerrar(); quitar('borrador'); if (leer('fondoId')) { quitar('fondo'); quitar('fondoId'); ponerFondo(); } memoria.clear(); datos = { relojes: [] };
   $('panel').replaceChildren(); $('lista').replaceChildren(); $('ficha').replaceChildren(); $('estad').replaceChildren(); $('avisos').replaceChildren(); aviso('');
+  modoSinRed(false); $('consultar').hidden = true;
   if (window.caches) await caches.delete('mw');
 }
 async function cargar() {
-  mostrar(true); vista('dash');
+  if (!sesionValida() || !navigator.onLine) return abrirSinRed();
+  modoSinRed(false); mostrar(true); vista('dash');
   $('nuevo').disabled = true; aviso('Abriendo tu colección…');
   $('panel').replaceChildren(...[104, 104, 190].map(h => { const d = nuevoEl('div', undefined, 'cristal hueso'); d.style.height = h + 'px'; return d; }));
   try {
-    await preparar(); datos = await descargar(); pintar(); $('nuevo').disabled = false;
+    await preparar(); datos = await descargar(); guardarLocal(); pintar(); $('nuevo').disabled = false;
     await sincronizarFondo().catch(e => aviso('No se pudo cargar el fondo: ' + e.message));
-    copiar(true).then(() => copiaCompleta(false)).catch(e => aviso('No se pudo hacer la copia automática: ' + e.message));
+    copiar(true).then(() => copiaCompleta(false)).then(guardarArchivos).catch(e => aviso('No se pudo hacer la copia automática: ' + e.message));
     aviso(leer('borrador') ? 'Tienes algo sin guardar: vuelve a abrir ese formulario para recuperarlo.' : '');
-  } catch (e) { $('panel').replaceChildren(vacio('No se ha podido abrir la colección.', 'Reintentar', cargar)); aviso(e.message); }
+  } catch (e) {
+    // fallo de red (no de Drive): se abre lo guardado en el móvil
+    if (e instanceof TypeError && await leerLocal()) return abrirSinRed();
+    $('panel').replaceChildren(vacio('No se ha podido abrir la colección.', 'Reintentar', cargar)); aviso(e.message);
+  }
 }
 function bloquear() {
   $('coleccion').hidden = $('acceso').hidden = true; $('visor').hidden = true; $('candado').hidden = false;
@@ -1354,8 +1409,16 @@ async function iniciar() {
   $('vReg').onclick = () => registros();
   $('vAjustes').onclick = ajustes;
   $('desbloquear').onclick = async () => { if (await pedirFaceID()) { $('candado').hidden = true; cargar(); } };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (CLIENTE_FIJO) $('cliente').closest('label').hidden = $('direccion').closest('label').hidden = true;
+  $('conectar').onclick = () => sesionValida() ? cargar() : entrar();
+  $('consultar').onclick = () => leer('faceid') ? bloquear() : abrirSinRed();
+  addEventListener('offline', () => { if (!$('coleccion').hidden) modoSinRed(true); });
+  addEventListener('online', () => { if (sinRed && sesionValida()) cargar(); });
   recogerRespuesta();
-  if (!leer('token') || Date.now() > Number(leer('caduca'))) return mostrar(false);
+  const hayCopia = !!(await leerLocal().catch(() => null));
+  $('consultar').hidden = !hayCopia;
+  if (!sesionValida() && !(hayCopia && !navigator.onLine)) return mostrar(false);
   if (leer('faceid')) return bloquear();
   await cargar();
 }

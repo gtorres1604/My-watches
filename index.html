@@ -8,8 +8,8 @@
 <script>document.documentElement.dataset.tema=(function(t){return t==="claro"||t==="oscuro"?t:matchMedia("(prefers-color-scheme: light)").matches?"claro":"oscuro"})(localStorage.getItem("mw_tema"))</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="manifest" href="manifest.json?v=22">
-<link rel="apple-touch-icon" href="icono.png?v=22">
+<link rel="manifest" href="manifest.json?v=23">
+<link rel="apple-touch-icon" href="icono.png?v=23">
 <style>
 :root{color-scheme:dark;--fondo:#0e0f11;--luz1:#2a2c33;--luz2:#2b2519;--solido:#191a1e;--cristal:rgba(255,255,255,.055);--cristal2:rgba(28,29,34,.68);--borde:rgba(255,255,255,.11);--brillo:rgba(255,255,255,.09);
 --tinta:#f2eee6;--humo:#a3a19d;--champan:#d6bd88;--sobre:#141416;--plata:#c3c6cb;--titanio:#74777f;--peligro:#ee9483;--sombra:0 18px 40px rgba(0,0,0,.38);
@@ -201,6 +201,7 @@ fieldset.chips{border:0;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;ga
 .elegir .marco{width:76px;height:76px}.elegir small{color:var(--humo);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .fotos-deseo{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px}.fotos-deseo img{width:150px;height:150px;border-radius:14px;object-fit:cover;display:block}.fotos-deseo figure{margin:0;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px}
 .marco.editor.cuadrado,.marco.editor.cuadrado .cara{border-radius:16px}.marco.editor.cuadrado::before{display:none}.marco.editor.cuadrado .cara{inset:0;border:1px solid var(--champan)}
+#sinred{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--champan);color:var(--champan);font-size:14px;margin-bottom:12px}#sinred[hidden]{display:none}#sinred button{width:auto;margin:0}
 </style>
 </head>
 <body>
@@ -209,12 +210,14 @@ fieldset.chips{border:0;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;ga
 <header id="cabecera"><div><h1>MY WATCHES</h1><p>Mi colección privada</p></div><svg id="reloj" viewBox="0 0 100 100" aria-hidden="true" stroke-linecap="round"><circle cx="50" cy="50" r="48" fill="#0d0d0f" stroke="#d8bf8a" stroke-width="2"/><g stroke="#d8bf8a" stroke-width="1.6"><line x1="50" y1="6" x2="50" y2="14" transform="rotate(0 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(30 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(60 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(90 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(120 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(150 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(180 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(210 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(240 50 50)"/><line x1="50" y1="6" x2="50" y2="14" transform="rotate(270 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(300 50 50)"/><line x1="50" y1="6" x2="50" y2="11" transform="rotate(330 50 50)"/></g>
 <line id="hh" x1="50" y1="50" x2="50" y2="27" stroke="#f1ead9" stroke-width="4"/><line id="mm" x1="50" y1="50" x2="50" y2="15" stroke="#f1ead9" stroke-width="2.4"/><line id="ss" x1="50" y1="60" x2="50" y2="11" stroke="#d4553c" stroke-width="1.2"/><circle cx="50" cy="50" r="3" fill="#d4553c"/></svg><button type="button" id="ajustar" class="sec" aria-label="Ajustes" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.37 3.96 L10.81 1.27 L13.19 1.27 L13.63 3.96 L15.41 4.54 L17.35 2.62 L19.27 4.01 L18.04 6.46 L19.14 7.97 L21.84 7.56 L22.58 9.81 L20.15 11.07 L20.15 12.93 L22.58 14.19 L21.84 16.44 L19.14 16.03 L18.04 17.54 L19.27 19.99 L17.35 21.38 L15.41 19.46 L13.63 20.04 L13.19 22.73 L10.81 22.73 L10.37 20.04 L8.59 19.46 L6.65 21.38 L4.73 19.99 L5.96 17.54 L4.86 16.03 L2.16 16.44 L1.42 14.19 L3.85 12.93 L3.85 11.07 L1.42 9.81 L2.16 7.56 L4.86 7.97 L5.96 6.46 L4.73 4.01 L6.65 2.62 L8.59 4.54Z"/><circle cx="12" cy="12" r="6"/><path d="M12.00 9.60L12.00 6.00M14.08 13.20L17.20 15.00M9.92 13.20L6.80 15.00"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="12" r=".9" style="fill:var(--segundero,#d4553c);stroke:none"/></svg></button></header>
 <p id="aviso" role="status"></p>
+<div id="sinred" hidden><span>Sin conexión, solo consulta</span><button type="button" id="conectar" class="chico">Conectar</button></div>
 
 <section id="acceso" hidden>
   <label>ID de cliente de Google
     <input id="cliente" autocomplete="off" autocapitalize="off" placeholder="…apps.googleusercontent.com">
   </label>
   <button id="entrar">Entrar con Google</button>
+  <button type="button" id="consultar" class="sec" style="margin-top:10px" hidden>Consultar sin conexión</button>
   <label style="margin:14px 0 0">Dirección para Google Cloud:<br><span id="direccion" style="user-select:all;overflow-wrap:anywhere"></span></label>
 </section>
 
@@ -245,7 +248,7 @@ fieldset.chips{border:0;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;ga
 <div id="dialogo" role="alertdialog" aria-modal="true" hidden></div>
 <script src="jspdf.min.js"></script>
 <script src="fflate.min.js"></script>
-<script src="pdf.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="pdf.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
