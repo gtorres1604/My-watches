@@ -73,7 +73,7 @@ async function descargar() {
 
 const SECCIONES = [
   ['Identificación', [['marca','Marca'],['modelo','Modelo'],['mote','Nombre por el que se conoce (mote)'],['referencia','Referencia'],['refCaja','Referencia de la caja'],['serie','Número de serie'],
-    ['movimiento','Movimiento',['Automático','Manual','Cuarzo','Digital','Solar','Otro']],['calibre','Calibre'],['complicaciones','Complicaciones','multi'],['material','Material de la caja'],
+    ['movimiento','Movimiento',['Automático','Manual','Cuarzo','Digital','Solar','Otro']],['calibre','Calibre'],['precision','Precisión oficial del movimiento'],['complicaciones','Complicaciones','multi'],['material','Material de la caja'],
     ['diametro','Diámetro de la caja (mm)','decimal'],['anchoCorrea','Ancho de la correa (mm)','decimal'],['cristal','Tipo de cristal'],['resistencia','Resistencia al agua'],
     ['anio','Año de fabricación','numeric'],['estado','Estado de conservación',['Nuevo','Excelente','Muy bueno','Bueno','Regular','Necesita reparación']]]],
   ['Adquisición y procedencia', [['obtenido','Cómo llegó',['Comprado','Heredado','Regalo','Subasta','Otro']],['procedencia','Procedencia'],
@@ -407,6 +407,7 @@ function formulario(secciones, inicial, clave, alGuardar, volver, conFotos) {
       if (lista) opciones(c, '—', tipo);
       else if (tipo === 'date') c.type = 'date';
       else if (tipo && tipo !== 'area') c.inputMode = tipo;
+      if (k === 'precision') c.placeholder = 'Ej.: -2/+2 segundos al día';
       c.value = valores[k] || '';
       c.oninput = () => poner('borrador', JSON.stringify({ clave, valores: actuales() }));
       controles[k] = c;
@@ -574,6 +575,8 @@ function abrir(id, pestana) {
   acciones.append(boton('Editar ficha', () => editar(r), 'sec'), boton('Crear informe PDF', () => crearPDF([r])));
   retrato.append(esfera(r, true), nuevoEl('h2', r.marca), nuevoEl('p', r.modelo + (r.referencia ? ', ref. ' + r.referencia : '')));
   if (r.mote) retrato.append(nuevoEl('p', '«' + r.mote + '»', 'mote'));
+  const puestoN = diasPuesto(id, hoyISO().slice(0, 4));
+  if (puestoN) retrato.append(nuevoEl('p', 'Puesto ' + puestoN + (puestoN === 1 ? ' día' : ' días') + ' este año', 'total'));
   const cifras = [['diametro', 'Caja', ' mm'], ['anchoCorrea', 'Correa', ' mm'], ['movimiento', 'Movimiento', ''], ['anio', 'Año', '']].filter(([k]) => r[k]);
   if (cifras.length) {
     const c = nuevoEl('div', undefined, 'cifras cristal');
@@ -701,6 +704,7 @@ function pintar() {
     ...(datos.relojes.length ? [] : [boton('Añadir mi primer reloj', () => editar(null))]));
   avisosPendientes();
   pintarPanel();
+  pintarEstadisticas();
 }
 /* ---------- Inicio ---------- */
 // Nunca se mezclan monedas distintas en una suma
@@ -725,14 +729,57 @@ function pintarPanel() {
   const mosaico = nuevoEl('div', undefined, 'mosaico');
   mosaico.append(
     dato(mios.length, mios.length === 1 ? 'Reloj' : 'Relojes', () => vista('inicio')),
-    dato(new Set(mios.map(r => r.marca)).size, 'Marcas', estadisticas),
+    dato(new Set(mios.map(r => r.marca)).size, 'Marcas', () => $('estad').scrollIntoView({ behavior: 'smooth' })),
     dato(verValor ? importes(sumar(mios, 'valor', 'valorMoneda')) || 'Sin datos' : '••••', verValor ? 'Valor estimado, toca para ocultar' : 'Valor estimado, toca para ver', () => { verValor = !verValor; pintar(); }),
     dato(datos.relojes.reduce((n, r) => n + (r.mant?.length || 0), 0), 'Intervenciones de taller', () => registros('Taller')));
-  const partes = [mosaico];
-  const recientes = [...mios].sort((a, b) => (b.creado || '').localeCompare(a.creado || '')).slice(0, 10);
-  const carrusel = nuevoEl('div', undefined, 'carrusel'); carrusel.append(...recientes.map(r => tarjeta(r, 'cristal')));
-  partes.push(titular('Últimas incorporaciones', 'Ver colección', () => vista('inicio')), carrusel);
-  $('panel').replaceChildren(...partes);
+  $('panel').replaceChildren(mosaico, ...bloquesUso(mios));
+}
+
+/* ---------- Uso diario ---------- */
+let diaUso = null, anioUso = null;
+const hoyISO = () => { const t = new Date(); return `${t.getFullYear()}-${dos(t.getMonth() + 1)}-${dos(t.getDate())}`; };
+const diasPuesto = (id, anio) => Object.entries(datos.uso || {}).filter(([f, ids]) => f.startsWith(anio + '-') && ids.includes(id)).length;
+function alternarUso(id, fecha) {
+  return cambiarTodo(d => {
+    d.uso = d.uso || {};
+    const lista = d.uso[fecha] || [];
+    d.uso[fecha] = lista.includes(id) ? lista.filter(x => x !== id) : [...lista, id];
+    if (!d.uso[fecha].length) delete d.uso[fecha];
+  });
+}
+function bloquesUso(mios) {
+  const fecha = diaUso || hoyISO(), puestos = datos.uso?.[fecha] || [];
+  const hoy = bloque(fecha === hoyISO() ? '¿Qué reloj llevas hoy?' : '¿Qué reloj llevaste el ' + dia(fecha) + '?');
+  hoy.className = 'uso';
+  const selector_ = nuevoEl('input'); selector_.type = 'date'; selector_.value = fecha; selector_.max = hoyISO();
+  selector_.onchange = () => { diaUso = selector_.value && selector_.value < hoyISO() ? selector_.value : null; pintar(); };
+  const etiqueta = nuevoEl('label', 'Día'); etiqueta.append(selector_);
+  const fila = nuevoEl('div', undefined, 'carrusel elegir');
+  const antes = $('panel').querySelector('.elegir')?.scrollLeft || 0;
+  for (const r of mios) {
+    const b = boton('', () => alternarUso(r.id, fecha), 'cristal');
+    b.setAttribute('aria-pressed', puestos.includes(r.id));
+    b.append(esfera(r, true), nuevoEl('b', r.marca), nuevoEl('small', r.modelo));
+    fila.append(b);
+  }
+  requestAnimationFrame(() => fila.scrollLeft = antes);
+  hoy.append(nuevoEl('p', 'Toca el reloj para marcarlo. Puedes marcar más de uno.'), fila, etiqueta);
+
+  const actualAnio = hoyISO().slice(0, 4);
+  const anios = [...new Set([actualAnio, ...Object.keys(datos.uso || {}).map(f => f.slice(0, 4))])].sort().reverse();
+  const anio = anios.includes(anioUso) ? anioUso : actualAnio;
+  const cuanto = bloque('Días de uso en ' + anio);
+  if (anios.length > 1) {
+    const s = nuevoEl('select'); s.setAttribute('aria-label', 'Año');
+    for (const a of anios) { const o = nuevoEl('option', a); o.value = a; s.append(o); }
+    s.value = anio; s.onchange = () => { anioUso = s.value; pintar(); };
+    cuanto.append(s);
+  }
+  const pares = datos.relojes.map(r => [r.marca + ' ' + r.modelo, diasPuesto(r.id, anio), !r.ventaFecha])
+    .filter(([, n, mio]) => n || mio).map(([t, n]) => [t, n]);
+  if (pares.some(p => p[1])) cuanto.append(...barras(pares, n => n + (n === 1 ? ' día' : ' días')));
+  else cuanto.append(nuevoEl('p', 'Aún no has marcado ningún día.'));
+  return [hoy, cuanto];
 }
 
 /* ---------- Estadísticas ---------- */
@@ -752,14 +799,14 @@ function anillo(pares) {
   pares.forEach(([t, n], i) => { const li = nuevoEl('li'), m = nuevoEl('i'); m.style.background = colores[i % 5]; li.append(m, t, nuevoEl('span', n)); ul.append(li); });
   d.append(g, ul); return d;
 }
-function estadisticas() {
+function pintarEstadisticas() {
   const mios = enColeccion(), partes = [nuevoEl('h2', 'Estadísticas')], rejilla = nuevoEl('div', undefined, 'estadisticas');
-  if (!mios.length) partes.push(vacio('Las estadísticas aparecerán cuando añadas relojes.', 'Añadir reloj', () => editar(null)));
+  if (!mios.length) return $('estad').replaceChildren();
   else {
     const valores = sumar(mios, 'valor', 'valorMoneda');
     const tarjetaValor = bloque('Valor de la colección');
     if (!Object.keys(valores).length) tarjetaValor.append(nuevoEl('p', 'Añade el valor estimado en la ficha de cada reloj.'));
-    else if (!verValor) tarjetaValor.append(boton('Mostrar valores', () => { verValor = true; pintar(); estadisticas(); }, 'sec'));
+    else if (!verValor) tarjetaValor.append(boton('Mostrar valores', () => { verValor = true; pintar(); }, 'sec'));
     else for (const [m] of Object.entries(valores)) {
       const enM = mios.filter(r => numero(r.valor) && (r.valorMoneda || 'EUR') === m);
       const porMarca = {}; for (const r of enM) porMarca[r.marca] = (porMarca[r.marca] || 0) + numero(r.valor);
@@ -780,7 +827,73 @@ function estadisticas() {
     if (anchos.length) rejilla.append(bloque('Anchos de correa', ...barras(anchos)));
     partes.push(rejilla);
   }
-  $('ficha').replaceChildren(...partes); vista('ficha'); marcar('vEst');
+  $('estad').replaceChildren(...partes);
+}
+
+/* ---------- Lista de deseos ---------- */
+const DESEO = [['marca','Marca'],['modelo','Modelo'],['referencia','Referencia'],['precio','Precio aproximado','decimal'],['moneda','Moneda',['EUR','USD','GBP','CHF','JPY']],
+  ['enlace','Enlace (web donde lo has visto)','url'],['notas','Notas','area']];
+function deseos() {
+  const partes = [nuevoEl('h2', 'Lista de deseos')], lista = datos.deseos || [];
+  if (!lista.length) partes.push(vacio('Apunta aquí los relojes que te gustaría tener.', 'Añadir un deseo', () => editarDeseo()));
+  else {
+    for (const w of lista) {
+      const s = nuevoEl('section', undefined, 'deseo'), acc = nuevoEl('div', undefined, 'acciones');
+      s.append(nuevoEl('h3', w.marca + ' ' + w.modelo));
+      if (w.fotos?.length) {
+        const fotos = nuevoEl('div', undefined, 'fotos-deseo');
+        for (const f of w.fotos) fotos.append(imagen(f.id, w.marca + ' ' + w.modelo));
+        s.append(fotos);
+      }
+      if (w.referencia) s.append(nuevoEl('p', 'Ref. ' + w.referencia));
+      if (w.precio) s.append(nuevoEl('p', w.precio + ' ' + (w.moneda || ''), 'coste'));
+      if (w.notas) s.append(nuevoEl('p', w.notas));
+      if (w.enlace) {
+        const a = nuevoEl('a', 'Abrir enlace'); a.href = /^https?:/i.test(w.enlace) ? w.enlace : 'https://' + w.enlace; a.target = '_blank'; a.rel = 'noopener';
+        const p = nuevoEl('p'); p.append(a); s.append(p);
+      }
+      acc.append(boton('Ya lo tengo', () => conseguido(w), 'chico'), boton('Editar', () => editarDeseo(w), 'chico'), boton('Eliminar', () => borrarDeseo(w), 'chico'));
+      s.append(acc); partes.push(s);
+    }
+    partes.push(boton('Añadir un deseo', () => editarDeseo()));
+  }
+  $('ficha').replaceChildren(...partes); vista('ficha'); marcar('vDes');
+}
+function editarDeseo(w) {
+  const id = w?.id || crypto.randomUUID();
+  formulario([['Reloj deseado', DESEO]], w || { moneda: 'EUR' }, 'deseo:' + (w?.id || 'nuevo'), async (v, archivos) => {
+    if (!v.marca || !v.modelo) { aviso('Escribe al menos marca y modelo.'); return false; }
+    const nuevas = [];
+    try {
+      for (const [n, f] of archivos.entries()) {
+        aviso(`Subiendo foto ${n + 1} de ${archivos.length}…`);
+        const blob = await reducir(f);
+        nuevas.push({ ...(await subir(blob, blob === f ? f.name : f.name.replace(/\.\w+$/, '') + '.jpg')), fecha: hoyISO() });
+      }
+    } catch (err) { aviso('No se pudo subir la foto: ' + err.message); return false; }
+    const ok = await cambiarTodo(d => {
+      d.deseos = d.deseos || [];
+      const i = d.deseos.findIndex(x => x.id === id), fotos = [...(d.deseos[i]?.fotos || []), ...nuevas];
+      const entrada = { ...d.deseos[i], id, ...v, fotos };
+      if (i < 0) d.deseos.push(entrada); else d.deseos[i] = entrada;
+    });
+    if (ok) deseos();
+    return ok;
+  }, deseos, true);
+}
+async function borrarDeseo(w) {
+  if (!await confirmar('¿Quitar ' + w.marca + ' ' + w.modelo + ' de tu lista de deseos?')) return;
+  if (await cambiarTodo(d => d.deseos = (d.deseos || []).filter(x => x.id !== w.id), 'Quitado de la lista.')) { deseos(); await tirar(w.fotos || []); }
+}
+async function conseguido(w) {
+  if (!await confirmar('¿Pasar ' + w.marca + ' ' + w.modelo + ' a tu colección?', 'Sí, ya lo tengo')) return;
+  const id = crypto.randomUUID();
+  const ok = await cambiarTodo(d => {
+    d.relojes.push({ id, creado: new Date().toISOString(), marca: w.marca, modelo: w.modelo, referencia: w.referencia || '', precio: w.precio || '', moneda: w.moneda || 'EUR',
+      valorMoneda: 'EUR', fecha: hoyISO(), historia: w.notas || '', fotos: w.fotos || [] });
+    d.deseos = (d.deseos || []).filter(x => x.id !== w.id);
+  }, 'Añadido a tu colección.');
+  if (ok) abrir(id);
 }
 
 const REGISTROS = {
@@ -836,7 +949,7 @@ async function copiar(diaria) {
   const lista = await listarCopias();
   if (diaria && lista[0]?.name.startsWith('copia-' + hoy)) return;
   const actuales = await descargar();
-  if (!actuales.relojes.length && !actuales.relojerias?.length) return;
+  if (!actuales.relojes.length && !actuales.relojerias?.length && !actuales.deseos?.length) return;
   if (lista[0] && JSON.stringify(await drive(API + '/' + lista[0].id + '?alt=media')) === JSON.stringify(actuales)) return;
   const nombre = `copia-${hoy}-${dos(t.getHours())}${dos(t.getMinutes())}${dos(t.getSeconds())}.json`;
   const f = await crear({ name: nombre, parents: [copiasId], mimeType: 'application/json' });
@@ -853,10 +966,10 @@ async function volverA(copia) {
     await copiar(false);
     // saca de la papelera las fotos y documentos que usa esa copia
     let perdidos = 0;
-    for (const f of antigua.relojes.flatMap(archivosDe)) {
+    for (const f of [...antigua.relojes, ...(antigua.deseos || [])].flatMap(archivosDe)) {
       await drive(API + '/' + f.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":false}' }).catch(() => perdidos++);
     }
-    if (await cambiarTodo(d => { d.relojes = antigua.relojes; if (antigua.relojerias) d.relojerias = antigua.relojerias; }, perdidos ? `Restaurado. Faltan ${perdidos} archivos que ya no están en Drive.` : 'Copia restaurada.')) vista('inicio');
+    if (await cambiarTodo(d => { d.relojes = antigua.relojes; if (antigua.relojerias) d.relojerias = antigua.relojerias; if (antigua.deseos) d.deseos = antigua.deseos; if (antigua.uso) d.uso = antigua.uso; }, perdidos ? `Restaurado. Faltan ${perdidos} archivos que ya no están en Drive.` : 'Copia restaurada.')) vista('inicio');
   } catch (e) { aviso(e.message); }
 }
 async function pintarCopias(hueco) {
@@ -884,7 +997,7 @@ async function listarCompletas() {
 const fechaCompleta = n => (n.match(/\d{4}-\d\d-\d\d/)?.[0] || '').split('-').reverse().join('/');
 async function crearZip(d) {
   const zip = { 'datos.json': fflate.strToU8(JSON.stringify(d)) };
-  const todos = d.relojes.flatMap(archivosDe);
+  const todos = [...d.relojes, ...(d.deseos || [])].flatMap(archivosDe);
   for (const [n, a] of todos.entries()) { aviso(`Copiando archivo ${n + 1} de ${todos.length}…`); zip['archivos/' + a.id] = new Uint8Array(await (await bajar(a.id)).arrayBuffer()); }
   return new Blob([fflate.zipSync(zip, { level: 0 })], { type: 'application/zip' });
 }
@@ -897,7 +1010,7 @@ async function copiaCompleta(manual) {
     const ultima = lista[0]?.name.match(/\d{4}-\d\d-\d\d/)?.[0];
     if (!manual && ultima && Date.now() - new Date(ultima) < 30 * 864e5) return;
     const d = await descargar();
-    if (!d.relojes.length) { if (manual) aviso('Todavía no hay relojes que copiar.'); return; }
+    if (!d.relojes.length && !d.deseos?.length) { if (manual) aviso('Todavía no hay relojes que copiar.'); return; }
     const blob = await crearZip(d), ahora = new Date().toISOString();
     await subir(blob, 'copia-completa-' + ahora.slice(0, 10) + '-' + ahora.slice(11, 19).replace(/:/g, '') + '.zip', completasId);
     await tirar(lista.slice(2));
@@ -930,6 +1043,16 @@ async function restaurarZip(bytesZip) {
     }
     const talleres = (copia.relojerias || []).filter(t => !relojerias().some(x => x.id === t.id || simple(x.nombre) === simple(t.nombre)));
     if (talleres.length && !await cambiarTodo(d => d.relojerias = [...(d.relojerias || []), ...talleres])) return;
+    const deseosFaltan = (copia.deseos || []).filter(w => !(datos.deseos || []).some(x => x.id === w.id) && !reloj(w.id));
+    for (const w of deseosFaltan) for (const a of w.fotos || []) {
+      const bytes = zip['archivos/' + a.id];
+      if (!bytes) throw new Error('La copia está incompleta.');
+      a.id = (await subir(new Blob([bytes], { type: a.mime }), a.nombre)).id;
+    }
+    if ((deseosFaltan.length || copia.uso) && !await cambiarTodo(d => {
+      if (deseosFaltan.length) d.deseos = [...(d.deseos || []), ...deseosFaltan];
+      for (const [f, ids] of Object.entries(copia.uso || {})) { d.uso = d.uso || {}; d.uso[f] = [...new Set([...(d.uso[f] || []), ...ids])]; }
+    })) return;
     aviso('Relojes recuperados: ' + faltan.length);
   } catch (e) { aviso('No se pudo restaurar: ' + e.message); }
 }
@@ -1005,7 +1128,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 14', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 15', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
@@ -1013,7 +1136,7 @@ function ajustes() {
 function cerrar() { $('cabecera').hidden = false; $('ajustar').hidden = true; $('dialogo').hidden = true; quitar('token'); quitar('caduca'); carpetaId = ficheroId = copiasId = completasId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
 async function salir() {
   cerrar(); quitar('borrador'); memoria.clear(); datos = { relojes: [] };
-  $('panel').replaceChildren(); $('lista').replaceChildren(); $('ficha').replaceChildren(); $('avisos').replaceChildren(); aviso('');
+  $('panel').replaceChildren(); $('lista').replaceChildren(); $('ficha').replaceChildren(); $('estad').replaceChildren(); $('avisos').replaceChildren(); aviso('');
   if (window.caches) await caches.delete('mw');
 }
 async function cargar() {
@@ -1038,7 +1161,7 @@ async function iniciar() {
   $('salirCandado').onclick = salir;
   $('vInicio').onclick = () => vista('inicio');
   $('vDash').onclick = () => vista('dash');
-  $('vEst').onclick = estadisticas;
+  $('vDes').onclick = deseos;
   $('ajustar').onclick = ajustes;
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((leer('tema') || 'auto') === 'auto') ponerTema('auto'); });
   document.addEventListener('click', e => { for (const m of document.querySelectorAll('.menu[open]')) if (!m.contains(e.target)) m.open = false; });
