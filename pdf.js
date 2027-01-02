@@ -215,7 +215,7 @@ async function componerPDF(relojes, comoCatalogo) {
     if (r.mant?.length) {
       seccion('Historial de mantenimiento');
       tabla([22, 34, 62, 34, 22], [...r.mant].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(m => [
-        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n'),
+        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.refFactura && 'Factura n.º ' + m.refFactura, m.garantiaHasta && 'Garantía hasta: ' + dia(m.garantiaHasta), m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n'),
         m.relojero, m.importe ? m.importe + ' ' + (m.moneda || '') : '']), ['Fecha', 'Intervención', 'Descripción', 'Taller', 'Importe']);
     }
     const talleres = relojerias().filter(t => (r.mant || []).some(m => m.relojero === t.nombre) && (t.telefono || t.direccion || t.email || t.web));
@@ -232,7 +232,7 @@ async function componerPDF(relojes, comoCatalogo) {
     const docs = [...(r.docs || []), ...(r.mant || []).flatMap(m => m.docs || [])];
     if (docs.length) {
       seccion('Documentación registrada');
-      tabla([55, 90, 29], docs.map(d => [d.tipo, d.nombre, dia(d.fecha)]), ['Tipo', 'Archivo', 'Añadido']);
+      tabla([45, 40, 65, 24], docs.map(d => [d.tipo, (r.mant || []).find(m => (m.docs || []).includes(d))?.refFactura || d.numero || '', d.nombre, dia(d.fecha)]), ['Tipo', 'N.º factura', 'Archivo', 'Añadido']);
     }
     const anexo = [
       ...(r.fotos || []).filter(f => f !== p).map(f => [f, f.tipo || 'Fotografía']),
