@@ -226,7 +226,7 @@ async function componerPDF(relojes, comoCatalogo) {
     if (r.acc?.length) {
       seccion('Correas y recambios');
       tabla([30, 34, 60, 26, 24], r.acc.map(a => [a.tipo, a.marca,
-        [a.referencia && 'Ref. ' + a.referencia, a.material, a.color, a.original, a.estado, a.observaciones, a.fecha && 'Adquirido: ' + dia(a.fecha)].filter(Boolean).join(', '),
+        [a.referencia && 'Ref. ' + a.referencia, a.tienda && 'Tienda: ' + a.tienda, a.material, a.color, a.original, a.estado, a.observaciones, a.fecha && 'Adquirido: ' + dia(a.fecha)].filter(Boolean).join(', '),
         a.precio ? a.precio + ' ' + (a.moneda || '') : '', (a.fotos || []).length ? 'Ver anexo' : '']), ['Tipo', 'Marca', 'Detalle', 'Precio', 'Fotos']);
     }
     const docs = [...(r.docs || []), ...(r.mant || []).flatMap(m => m.docs || [])];

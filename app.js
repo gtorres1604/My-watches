@@ -73,7 +73,7 @@ async function descargar() {
 
 const SECCIONES = [
   ['Identificación', [['marca','Marca'],['modelo','Modelo'],['mote','Nombre por el que se conoce (mote)'],['referencia','Referencia'],['refCaja','Referencia de la caja'],['serie','Número de serie'],
-    ['movimiento','Movimiento',['Automático','Manual','Cuarzo','Digital','Solar','Otro']],['calibre','Calibre'],['precision','Precisión oficial del movimiento'],['complicaciones','Complicaciones','multi'],['material','Material de la caja'],
+    ['movimiento','Movimiento',['Automático','Manual','Cuarzo','Digital','Solar','Otro']],['pila','Tipo de pila'],['calibre','Calibre'],['precision','Precisión oficial del movimiento'],['complicaciones','Complicaciones','multi'],['material','Material de la caja'],
     ['diametro','Diámetro de la caja (mm)','decimal'],['anchoCorrea','Ancho de la correa (mm)','decimal'],['cristal','Tipo de cristal'],['resistencia','Resistencia al agua'],
     ['anio','Año de fabricación','numeric'],['estado','Estado de conservación',['Nuevo','Excelente','Muy bueno','Bueno','Regular','Necesita reparación']]]],
   ['Adquisición y procedencia', [['obtenido','Cómo llegó',['Comprado','Heredado','Regalo','Subasta','Otro']],['procedencia','Procedencia'],
@@ -90,7 +90,7 @@ const MANT = [['fecha','Fecha','date'],['tipo','Tipo de intervención',['Revisi�
   ['descripcion','Qué se ha hecho','area'],['relojero','Relojería o relojero','taller'],['importe','Importe','decimal'],['moneda','Moneda',MONEDAS],
   ['refFactura','Número de factura'],['garantiaMeses','Garantía (meses)','numeric'],['garantiaHasta','Garantía hasta','vence'],
   ['proxima','Próxima revisión','date'],['observaciones','Observaciones','area']];
-const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre','Eslabones','Corona','Otra pieza']],['marca','Marca'],['referencia','Referencia'],['material','Material'],['color','Color'],
+const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre','Eslabones','Corona','Otra pieza']],['marca','Marca'],['referencia','Referencia'],['tienda','Tienda'],['material','Material'],['color','Color'],
   ['original','Original o compatible',['Original','Compatible']],['estado','Estado'],['fecha','Fecha de adquisición','date'],['precio','Precio','decimal'],['moneda','Moneda',MONEDAS],['observaciones','Observaciones','area']];
 const COMPLICACIONES = ['Fecha','Indicador de día','Gran fecha','Cronógrafo','Taquímetro','Telémetro','Pulsómetro','Fase lunar','GMT o doble huso','Hora mundial','Reserva de marcha','Calendario anual','Calendario perpetuo','Segundero pequeño','Alarma','Bisel giratorio','Tourbillon','Repetidor de minutos'];
 const TIPOS_FOTO = ['Principal','Esfera','Parte trasera','Tapa','Movimiento','Lateral','Cierre','Corona','Caja y estuche','Detalle'];
@@ -504,6 +504,7 @@ function formulario(secciones, inicial, clave, alGuardar, volver, conFotos) {
       if (lista) opciones(c, '—', tipo);
       else if (tipo === 'date') c.type = 'date';
       else if (tipo && tipo !== 'area') c.inputMode = tipo;
+      if (k === 'pila') c.placeholder = 'Ej.: SR626SW (377)';
       if (k === 'precision') c.placeholder = 'Ej.: -2/+2 segundos al día';
       c.value = valores[k] || '';
       c.oninput = () => poner('borrador', JSON.stringify({ clave, valores: actuales() }));
@@ -511,6 +512,11 @@ function formulario(secciones, inicial, clave, alGuardar, volver, conFotos) {
       const l = nuevoEl('label', etiqueta); l.append(c); d.append(l);
     }
     partes.push(s);
+  }
+  // la pila solo se pide en relojes de cuarzo o digitales
+  if (controles.pila) {
+    const verPila = () => controles.pila.parentElement.hidden = !conPila(controles.movimiento.value);
+    controles.movimiento.addEventListener('input', verPila); verPila();
   }
   let archivos = null;
   if (conFotos) {
@@ -647,7 +653,8 @@ function verDocumentos(rid) {
 
 /* ---------- Ficha ---------- */
 // Campos con contenido. La moneda acompaña al importe y no se muestra sola.
-const presentables = (campos, x) => campos.filter(([k]) => x[k] && k !== 'moneda' && k !== 'valorMoneda').map(([k, etiqueta, tipo]) =>
+const conPila = movimiento => ['Cuarzo', 'Digital'].includes(movimiento);
+const presentables = (campos, x) => campos.filter(([k]) => x[k] && (k !== 'pila' || conPila(x.movimiento)) && k !== 'moneda' && k !== 'valorMoneda').map(([k, etiqueta, tipo]) =>
   [etiqueta, tipo === 'date' || tipo === 'vence' ? dia(x[k]) : k === 'precio' ? x[k] + ' ' + (x.moneda || '') : k === 'valor' ? x[k] + ' ' + (x.valorMoneda || '') : x[k], tipo]);
 function ficha(campos, x) {
   const dl = nuevoEl('dl');
@@ -1285,7 +1292,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 19', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 20', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
