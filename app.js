@@ -1306,7 +1306,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 21', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 22', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
