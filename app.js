@@ -106,13 +106,14 @@ new MutationObserver(() => { clearTimeout(temporizador); if ($('aviso').textCont
 const reloj = id => datos.relojes.find(x => x.id === id);
 
 function vista(cual) {
-  for (const id of ['dash', 'inicio', 'ficha', 'formulario']) $(id).hidden = id !== cual;
+  for (const id of ['dash', 'estad', 'inicio', 'ficha', 'formulario']) $(id).hidden = id !== cual;
   $(cual).classList.remove('entra'); void $(cual).offsetWidth; $(cual).classList.add('entra');
   $('cabecera').hidden = cual !== 'dash';
   $('ajustar').hidden = false;
   $('barra').hidden = cual === 'formulario';
   if (cual === 'inicio') marcar('vInicio');
   if (cual === 'dash') marcar('vDash');
+  if (cual === 'estad') marcar('vEst');
   window.scrollTo(0, 0);
 }
 function marcar(id) { for (const b of $('barra').children) b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }
@@ -729,10 +730,10 @@ function pintarPanel() {
   const mosaico = nuevoEl('div', undefined, 'mosaico');
   mosaico.append(
     dato(mios.length, mios.length === 1 ? 'Reloj' : 'Relojes', () => vista('inicio')),
-    dato(new Set(mios.map(r => r.marca)).size, 'Marcas', () => $('estad').scrollIntoView({ behavior: 'smooth' })),
+    dato(new Set(mios.map(r => r.marca)).size, 'Marcas', estadisticas),
     dato(verValor ? importes(sumar(mios, 'valor', 'valorMoneda')) || 'Sin datos' : '••••', verValor ? 'Valor estimado, toca para ocultar' : 'Valor estimado, toca para ver', () => { verValor = !verValor; pintar(); }),
     dato(datos.relojes.reduce((n, r) => n + (r.mant?.length || 0), 0), 'Intervenciones de taller', () => registros('Taller')));
-  $('panel').replaceChildren(mosaico, ...bloquesUso(mios));
+  $('panel').replaceChildren(mosaico, bloqueHoy(mios), ...datosDeUso(mios));
 }
 
 /* ---------- Uso diario ---------- */
@@ -747,7 +748,7 @@ function alternarUso(id, fecha) {
     if (!d.uso[fecha].length) delete d.uso[fecha];
   });
 }
-function bloquesUso(mios) {
+function bloqueHoy(mios) {
   const fecha = diaUso || hoyISO(), puestos = datos.uso?.[fecha] || [];
   const hoy = bloque(fecha === hoyISO() ? '¿Qué reloj llevas hoy?' : '¿Qué reloj llevaste el ' + dia(fecha) + '?');
   hoy.className = 'uso';
@@ -764,7 +765,25 @@ function bloquesUso(mios) {
   }
   requestAnimationFrame(() => fila.scrollLeft = antes);
   hoy.append(nuevoEl('p', 'Toca el reloj para marcarlo. Puedes marcar más de uno.'), fila, etiqueta);
-
+  return hoy;
+}
+function datosDeUso(mios) {
+  if (!Object.keys(datos.uso || {}).length) return [];
+  const anio = hoyISO().slice(0, 4), nombre = r => r.marca + ' ' + r.modelo, dias = n => n + (n === 1 ? ' día' : ' días');
+  const caja = bloque('Para tener en cuenta'); caja.className = 'uso';
+  const dato = (etiqueta, r, detalle) => { const b = boton('', () => abrir(r.id), 'fila-reg cristal'); b.append(nuevoEl('small', etiqueta), nuevoEl('b', nombre(r)), nuevoEl('small', detalle)); caja.append(b); };
+  const masUsado = mios.map(r => [r, diasPuesto(r.id, anio)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])[0];
+  if (masUsado) dato('El que más llevas este año', masUsado[0], dias(masUsado[1]));
+  if (mios.length > 1) {
+    const ultimo = id => Object.keys(datos.uso).filter(f => datos.uso[f].includes(id)).sort().pop() || '';
+    const [r, f] = mios.map(x => [x, ultimo(x.id)]).sort((a, b) => a[1].localeCompare(b[1]))[0];
+    const hace = f ? Math.round((new Date(hoyISO()) - new Date(f)) / 864e5) : 0;
+    if (!f) dato('Pide muñeca', r, 'Aún no lo has marcado ningún día');
+    else if (hace > 0) dato('El que lleva más tiempo guardado', r, 'Hace ' + dias(hace) + ' que no te lo pones');
+  }
+  return caja.children.length > 1 ? [caja] : [];
+}
+function usoAnual() {
   const actualAnio = hoyISO().slice(0, 4);
   const anios = [...new Set([actualAnio, ...Object.keys(datos.uso || {}).map(f => f.slice(0, 4))])].sort().reverse();
   const anio = anios.includes(anioUso) ? anioUso : actualAnio;
@@ -779,7 +798,7 @@ function bloquesUso(mios) {
     .filter(([, n, mio]) => n || mio).map(([t, n]) => [t, n]);
   if (pares.some(p => p[1])) cuanto.append(...barras(pares, n => n + (n === 1 ? ' día' : ' días')));
   else cuanto.append(nuevoEl('p', 'Aún no has marcado ningún día.'));
-  return [hoy, cuanto];
+  return cuanto;
 }
 
 /* ---------- Estadísticas ---------- */
@@ -799,9 +818,10 @@ function anillo(pares) {
   pares.forEach(([t, n], i) => { const li = nuevoEl('li'), m = nuevoEl('i'); m.style.background = colores[i % 5]; li.append(m, t, nuevoEl('span', n)); ul.append(li); });
   d.append(g, ul); return d;
 }
+function estadisticas() { vista('estad'); }
 function pintarEstadisticas() {
   const mios = enColeccion(), partes = [nuevoEl('h2', 'Estadísticas')], rejilla = nuevoEl('div', undefined, 'estadisticas');
-  if (!mios.length) return $('estad').replaceChildren();
+  if (!mios.length) return $('estad').replaceChildren(nuevoEl('h2', 'Estadísticas'), vacio('Las estadísticas aparecerán cuando añadas relojes.', 'Añadir reloj', () => editar(null)));
   else {
     const valores = sumar(mios, 'valor', 'valorMoneda');
     const tarjetaValor = bloque('Valor de la colección');
@@ -812,7 +832,7 @@ function pintarEstadisticas() {
       const porMarca = {}; for (const r of enM) porMarca[r.marca] = (porMarca[r.marca] || 0) + numero(r.valor);
       tarjetaValor.append(nuevoEl('p', cifra(valores[m], m), 'coste'), ...barras(Object.entries(porMarca), n => cifra(n, m)));
     }
-    rejilla.append(tarjetaValor, bloque('Por marca', ...barras(contar(mios, 'marca'))),
+    rejilla.append(usoAnual(), tarjetaValor, bloque('Por marca', ...barras(contar(mios, 'marca'))),
       bloque('Por movimiento', anillo(contar(mios, 'movimiento').sort((a, b) => b[1] - a[1]))),
       bloque('Estado de conservación', ...barras(contar(mios, 'estado'))));
     const anios = contar(mios.filter(r => r.fecha).map(r => ({ a: r.fecha.slice(0, 4) })), 'a').sort((a, b) => a[0].localeCompare(b[0]));
@@ -966,10 +986,10 @@ async function volverA(copia) {
     await copiar(false);
     // saca de la papelera las fotos y documentos que usa esa copia
     let perdidos = 0;
-    for (const f of [...antigua.relojes, ...(antigua.deseos || [])].flatMap(archivosDe)) {
+    for (const f of [...[...antigua.relojes, ...(antigua.deseos || [])].flatMap(archivosDe), ...(antigua.fondo ? [antigua.fondo] : [])]) {
       await drive(API + '/' + f.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":false}' }).catch(() => perdidos++);
     }
-    if (await cambiarTodo(d => { d.relojes = antigua.relojes; if (antigua.relojerias) d.relojerias = antigua.relojerias; if (antigua.deseos) d.deseos = antigua.deseos; if (antigua.uso) d.uso = antigua.uso; }, perdidos ? `Restaurado. Faltan ${perdidos} archivos que ya no están en Drive.` : 'Copia restaurada.')) vista('inicio');
+    if (await cambiarTodo(d => { d.relojes = antigua.relojes; if (antigua.relojerias) d.relojerias = antigua.relojerias; if (antigua.deseos) d.deseos = antigua.deseos; if (antigua.uso) d.uso = antigua.uso; if ('fondo' in antigua) d.fondo = antigua.fondo; }, perdidos ? `Restaurado. Faltan ${perdidos} archivos que ya no están en Drive.` : 'Copia restaurada.')) { await sincronizarFondo(); vista('inicio'); }
   } catch (e) { aviso(e.message); }
 }
 async function pintarCopias(hueco) {
@@ -997,7 +1017,7 @@ async function listarCompletas() {
 const fechaCompleta = n => (n.match(/\d{4}-\d\d-\d\d/)?.[0] || '').split('-').reverse().join('/');
 async function crearZip(d) {
   const zip = { 'datos.json': fflate.strToU8(JSON.stringify(d)) };
-  const todos = [...d.relojes, ...(d.deseos || [])].flatMap(archivosDe);
+  const todos = [...[...d.relojes, ...(d.deseos || [])].flatMap(archivosDe), ...(d.fondo ? [d.fondo] : [])];
   for (const [n, a] of todos.entries()) { aviso(`Copiando archivo ${n + 1} de ${todos.length}…`); zip['archivos/' + a.id] = new Uint8Array(await (await bajar(a.id)).arrayBuffer()); }
   return new Blob([fflate.zipSync(zip, { level: 0 })], { type: 'application/zip' });
 }
@@ -1053,6 +1073,12 @@ async function restaurarZip(bytesZip) {
       if (deseosFaltan.length) d.deseos = [...(d.deseos || []), ...deseosFaltan];
       for (const [f, ids] of Object.entries(copia.uso || {})) { d.uso = d.uso || {}; d.uso[f] = [...new Set([...(d.uso[f] || []), ...ids])]; }
     })) return;
+    const bytesFondo = !datos.fondo && copia.fondo && zip['archivos/' + copia.fondo.id];
+    if (bytesFondo) {
+      const nuevo = await subir(new Blob([bytesFondo], { type: copia.fondo.mime }), copia.fondo.nombre);
+      if (!await cambiarTodo(d => d.fondo = nuevo)) return;
+      quitar('fondo'); quitar('fondoId'); await sincronizarFondo();
+    }
     aviso('Relojes recuperados: ' + faltan.length);
   } catch (e) { aviso('No se pudo restaurar: ' + e.message); }
 }
@@ -1095,6 +1121,34 @@ function ponerFondo() {
   document.documentElement.classList.toggle('con-fondo', !!f);
   $('papel').style.backgroundImage = f ? `url("${f}")` : '';
 }
+// El fondo se guarda en Drive (así entra en las copias) y en el móvil, para verlo al momento.
+async function guardarFondo(dato) {
+  try {
+    aviso('Guardando el fondo…');
+    const blob = await (await fetch(dato)).blob(), antes = datos.fondo;
+    const nuevo = await subir(blob, 'fondo-de-pantalla.jpg');
+    if (!await cambiarTodo(d => d.fondo = nuevo, 'Fondo guardado en tu Drive.')) return;
+    poner('fondoId', nuevo.id);
+    if (antes) await tirar([antes]);
+  } catch (e) { aviso('El fondo se ve en este móvil, pero no se ha guardado en Drive: ' + e.message); }
+}
+async function quitarFondo() {
+  const antes = datos.fondo;
+  if (!await cambiarTodo(d => d.fondo = null, 'Fondo quitado.')) return;
+  quitar('fondo'); quitar('fondoId'); ponerFondo(); ajustes();
+  if (antes) await tirar([antes]);
+}
+async function sincronizarFondo() {
+  const local = leer('fondo');
+  // fondo puesto antes de que se guardara en Drive, o que no se pudo subir
+  if (local && !leer('fondoId')) return guardarFondo(local);
+  if (datos.fondo && datos.fondo.id !== leer('fondoId')) {
+    const blob = await bajar(datos.fondo.id);
+    const dato = await new Promise((ok, mal) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = mal; l.readAsDataURL(blob); });
+    poner('fondo', dato); poner('fondoId', datos.fondo.id);
+  } else if (!datos.fondo && local) { quitar('fondo'); quitar('fondoId'); }
+  ponerFondo();
+}
 function elegirFondo() {
   elegir('image/*', async ([file]) => {
     const u = URL.createObjectURL(file), img = new Image(); img.src = u;
@@ -1103,8 +1157,10 @@ function elegirFondo() {
       const k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement('canvas');
       c.width = img.width * k; c.height = img.height * k;
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      poner('fondo', c.toDataURL('image/jpeg', 0.72));
-      ponerFondo(); ajustes(); aviso('Fondo aplicado.');
+      const dato = c.toDataURL('image/jpeg', 0.72);
+      poner('fondo', dato); quitar('fondoId');
+      ponerFondo(); ajustes();
+      await guardarFondo(dato);
     } catch { aviso('No se ha podido usar esa imagen como fondo.'); }
     finally { URL.revokeObjectURL(u); }
   });
@@ -1116,7 +1172,7 @@ function apariencia() {
     b.setAttribute('aria-pressed', k === actualT); f.append(b);
   }
   return bloque('Apariencia', f, boton(leer('fondo') ? 'Cambiar fondo de pantalla' : 'Elegir fondo de pantalla', elegirFondo, 'sec'),
-    ...(leer('fondo') ? [boton('Quitar fondo', () => { quitar('fondo'); ponerFondo(); ajustes(); }, 'peligro')] : []));
+    ...(leer('fondo') ? [boton('Quitar fondo', quitarFondo, 'peligro')] : []));
 }
 function ajustes() {
   const historial = nuevoEl('div', 'Buscando copias…'); pintarCopias(historial);
@@ -1128,14 +1184,14 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 15', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 17', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
 /* ---------- Arranque ---------- */
 function cerrar() { $('cabecera').hidden = false; $('ajustar').hidden = true; $('dialogo').hidden = true; quitar('token'); quitar('caduca'); carpetaId = ficheroId = copiasId = completasId = undefined; $('candado').hidden = true; $('visor').hidden = true; mostrar(false); }
 async function salir() {
-  cerrar(); quitar('borrador'); memoria.clear(); datos = { relojes: [] };
+  cerrar(); quitar('borrador'); if (leer('fondoId')) { quitar('fondo'); quitar('fondoId'); ponerFondo(); } memoria.clear(); datos = { relojes: [] };
   $('panel').replaceChildren(); $('lista').replaceChildren(); $('ficha').replaceChildren(); $('estad').replaceChildren(); $('avisos').replaceChildren(); aviso('');
   if (window.caches) await caches.delete('mw');
 }
@@ -1145,6 +1201,7 @@ async function cargar() {
   $('panel').replaceChildren(...[104, 104, 190].map(h => { const d = nuevoEl('div', undefined, 'cristal hueso'); d.style.height = h + 'px'; return d; }));
   try {
     await preparar(); datos = await descargar(); pintar(); $('nuevo').disabled = false;
+    await sincronizarFondo().catch(e => aviso('No se pudo cargar el fondo: ' + e.message));
     copiar(true).then(() => copiaCompleta(false)).catch(e => aviso('No se pudo hacer la copia automática: ' + e.message));
     aviso(leer('borrador') ? 'Tienes algo sin guardar: vuelve a abrir ese formulario para recuperarlo.' : '');
   } catch (e) { $('panel').replaceChildren(vacio('No se ha podido abrir la colección.', 'Reintentar', cargar)); aviso(e.message); }
@@ -1162,6 +1219,7 @@ async function iniciar() {
   $('vInicio').onclick = () => vista('inicio');
   $('vDash').onclick = () => vista('dash');
   $('vDes').onclick = deseos;
+  $('vEst').onclick = estadisticas;
   $('ajustar').onclick = ajustes;
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((leer('tema') || 'auto') === 'auto') ponerTema('auto'); });
   document.addEventListener('click', e => { for (const m of document.querySelectorAll('.menu[open]')) if (!m.contains(e.target)) m.open = false; });
