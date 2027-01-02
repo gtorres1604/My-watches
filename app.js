@@ -223,7 +223,7 @@ function adjuntar(rid, destino, clave, accept, extra) {
   elegir(accept, async files => {
     const nuevos = [];
     try {
-      const listas = clave === 'fotos' ? await prepararFotos(files) : null;
+      const r0 = reloj(rid), listas = clave === 'fotos' ? await prepararFotos(files, destino(r0) === r0 && !portada(r0)) : null;
       if (clave === 'fotos' && !listas) return;
       for (const [n, f] of files.entries()) {
         aviso(`Subiendo ${n + 1} de ${files.length}…`);
@@ -289,12 +289,12 @@ function encuadrar(img, aj) {
 }
 // Antes de subir: cada foto pasa por el encuadre y se guarda ya recortada y girada.
 const conExtension = n => n.replace(/\.\w+$/, '') + '.jpg';
-function encuadrarNueva(blob, titulo) {
+function encuadrarNueva(blob, titulo, redondo) {
   return new Promise(ok => {
     const u = URL.createObjectURL(blob), img = nuevoEl('img'), aj = { z: 1, x: 0, y: 0, r: 0 };
     aviso(''); img.alt = 'Foto nueva'; img.addEventListener('load', () => img.classList.add('cargada')); img.src = u;
     const fin = v => { $('visor').hidden = true; $('visor').replaceChildren(); URL.revokeObjectURL(u); ok(v); };
-    editorEncuadre(img, aj, titulo, () => fin(null), boton('Subir', () => fin(aj)), boton('Subir la original', () => fin({ z: 1, x: 0, y: 0, r: 0 }), 'texto'));
+    editorEncuadre(img, aj, redondo, titulo, () => fin(null), boton('Subir', () => fin(aj)), boton('Subir la original', () => fin({ z: 1, x: 0, y: 0, r: 0 }), 'texto'));
   });
 }
 async function hornear(blob, aj) {
@@ -313,11 +313,12 @@ async function hornear(blob, aj) {
   } finally { URL.revokeObjectURL(u); }
 }
 // Devuelve las fotos listas para subir, o null si se cancela.
-async function prepararFotos(files) {
+// primeraEsPrincipal: la primera foto de un reloj que aún no tiene ninguna
+async function prepararFotos(files, primeraEsPrincipal) {
   const listas = [];
   for (const [n, f] of files.entries()) {
     let blob = await reducir(f), nombre = blob === f ? f.name : conExtension(f.name);
-    const aj = await encuadrarNueva(blob, files.length > 1 ? `Foto ${n + 1} de ${files.length}` : 'Encuadre');
+    const aj = await encuadrarNueva(blob, files.length > 1 ? `Foto ${n + 1} de ${files.length}` : 'Encuadre', primeraEsPrincipal && !n);
     if (!aj) { aviso('No se ha subido ninguna foto.'); return null; }
     if (aj.z !== 1 || aj.x || aj.y || aj.r % 360) { blob = await hornear(blob, aj); nombre = conExtension(nombre); }
     listas.push({ blob, nombre });
@@ -331,10 +332,11 @@ function ajustarFoto(rid, f) {
     const buscar = x => { for (const y of x.fotos || []) if (y.id === f.id) y.ajuste = aj; (x.mant || []).forEach(buscar); (x.acc || []).forEach(buscar); };
     if (await enReloj(rid, buscar, 'Encuadre guardado.')) { $('visor').hidden = true; abrir(rid); }
   };
-  editorEncuadre(imagen(f.id, f.tipo || 'Foto'), aj, 'Encuadre', () => $('visor').hidden = true, boton('Guardar', guardar));
+  editorEncuadre(imagen(f.id, f.tipo || 'Foto'), aj, f.id === portada(reloj(rid))?.id, 'Encuadre', () => $('visor').hidden = true, boton('Guardar', guardar));
 }
-function editorEncuadre(img, aj, titulo, alCancelar, principal, ...extra) {
+function editorEncuadre(img, aj, redondo, titulo, alCancelar, principal, ...extra) {
   const marco = nuevoEl('div', undefined, 'marco editor'), cara = nuevoEl('span', undefined, 'cara');
+  if (!redondo) marco.classList.add('cuadrado');
   cara.append(img); marco.append(cara);
   const zoom = nuevoEl('input'); zoom.type = 'range'; zoom.min = 0.5; zoom.max = 4; zoom.step = 0.01; zoom.value = aj.z;
   const pintarEncuadre = () => encuadrar(img, aj);
@@ -960,6 +962,13 @@ function pintarEstadisticas() {
 /* ---------- Lista de deseos ---------- */
 const DESEO = [['marca','Marca'],['modelo','Modelo'],['referencia','Referencia'],['precio','Precio aproximado','decimal'],['moneda','Moneda',['EUR','USD','GBP','CHF','JPY']],
   ['enlace','Enlace (web donde lo has visto)','url'],['notas','Notas','area']];
+const DESEO_TECNICA = ['movimiento','pila','calibre','precision','complicaciones','material','diametro','anchoCorrea','cristal','resistencia','refCaja','anio']
+  .map(k => SECCIONES[0][1].find(c => c[0] === k));
+async function quitarFotoDeseo(w, f) {
+  if (!await confirmar('¿Eliminar esta foto?')) return;
+  try { await copiar(false); } catch (e) { return aviso('No se ha borrado: ' + e.message); }
+  if (await cambiarTodo(d => { const x = (d.deseos || []).find(y => y.id === w.id); if (x) x.fotos = (x.fotos || []).filter(y => y.id !== f.id); }, 'Foto eliminada.')) { deseos(); await tirar([f]); }
+}
 function deseos() {
   const partes = [nuevoEl('h2', 'Lista de deseos')], lista = datos.deseos || [];
   if (!lista.length) partes.push(vacio('Apunta aquí los relojes que te gustaría tener.', 'Añadir un deseo', () => editarDeseo()));
@@ -969,11 +978,16 @@ function deseos() {
       s.append(nuevoEl('h3', w.marca + ' ' + w.modelo));
       if (w.fotos?.length) {
         const fotos = nuevoEl('div', undefined, 'fotos-deseo');
-        for (const f of w.fotos) fotos.append(imagen(f.id, w.marca + ' ' + w.modelo));
+        for (const f of w.fotos) {
+          const marco = nuevoEl('figure');
+          marco.append(imagen(f.id, w.marca + ' ' + w.modelo), boton('Eliminar foto', () => quitarFotoDeseo(w, f), 'chico'));
+          fotos.append(marco);
+        }
         s.append(fotos);
       }
       if (w.referencia) s.append(nuevoEl('p', 'Ref. ' + w.referencia));
       if (w.precio) s.append(nuevoEl('p', w.precio + ' ' + (w.moneda || ''), 'coste'));
+      if (presentables(DESEO_TECNICA, w).length) s.append(ficha(DESEO_TECNICA, w));
       if (w.notas) s.append(nuevoEl('p', w.notas));
       if (w.enlace) {
         const a = nuevoEl('a', 'Abrir enlace'); a.href = /^https?:/i.test(w.enlace) ? w.enlace : 'https://' + w.enlace; a.target = '_blank'; a.rel = 'noopener';
@@ -988,7 +1002,7 @@ function deseos() {
 }
 function editarDeseo(w) {
   const id = w?.id || crypto.randomUUID();
-  formulario([['Reloj deseado', DESEO]], w || { moneda: 'EUR' }, 'deseo:' + (w?.id || 'nuevo'), async (v, archivos) => {
+  formulario([['Reloj deseado', DESEO], ['Características', DESEO_TECNICA]], w || { moneda: 'EUR' }, 'deseo:' + (w?.id || 'nuevo'), async (v, archivos) => {
     if (!v.marca || !v.modelo) { aviso('Escribe al menos marca y modelo.'); return false; }
     const nuevas = [];
     try {
@@ -1018,7 +1032,7 @@ async function conseguido(w) {
   const id = crypto.randomUUID();
   const ok = await cambiarTodo(d => {
     d.relojes.push({ id, creado: new Date().toISOString(), marca: w.marca, modelo: w.modelo, referencia: w.referencia || '', precio: w.precio || '', moneda: w.moneda || 'EUR',
-      valorMoneda: 'EUR', fecha: hoyISO(), historia: w.notas || '', fotos: w.fotos || [] });
+      ...Object.fromEntries(DESEO_TECNICA.map(([k]) => [k, w[k] || ''])), valorMoneda: 'EUR', fecha: hoyISO(), historia: w.notas || '', fotos: w.fotos || [] });
     d.deseos = (d.deseos || []).filter(x => x.id !== w.id);
   }, 'Añadido a tu colección.');
   if (ok) abrir(id);
@@ -1292,7 +1306,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 20', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 21', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 
