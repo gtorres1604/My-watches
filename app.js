@@ -124,7 +124,8 @@ const ACC = [['tipo','Tipo de accesorio',['Correa','Brazalete','Hebilla','Cierre
   ['original','Original o compatible',['Original','Compatible']],['estado','Estado'],['fecha','Fecha de adquisición','date'],['precio','Precio','decimal'],['moneda','Moneda',MONEDAS],['observaciones','Observaciones','area']];
 const COMPLICACIONES = ['Fecha','Indicador de día','Gran fecha','Cronógrafo','Taquímetro','Telémetro','Pulsómetro','Fase lunar','GMT o doble huso','Hora mundial','Reserva de marcha','Calendario anual','Calendario perpetuo','Segundero pequeño','Alarma','Bisel giratorio','Tourbillon','Repetidor de minutos'];
 const TIPOS_FOTO = ['Principal','Esfera','Parte trasera','Tapa','Movimiento','Lateral','Cierre','Corona','Caja y estuche','Detalle'];
-const TIPOS_DOC = ['Factura o ticket','Certificado de autenticidad','Tarjeta de garantía','Manual','Documentación original','Certificado de revisión','Otro'];
+const FACTURA_TALLER = 'Factura de mantenimiento o revisión';
+const TIPOS_DOC = ['Factura de compra', FACTURA_TALLER,'Certificado de autenticidad','Tarjeta de garantía','Manual','Documentación original','Certificado de revisión','Otro'];
 let datos = { relojes: [] }, verValor = false;
 
 const nuevoEl = (tag, texto, clase) => { const e = document.createElement(tag); if (texto !== undefined) e.textContent = texto; if (clase) e.className = clase; return e; };
@@ -249,9 +250,72 @@ async function cambiarNumero(rid, d) {
   }, 'Número de factura guardado.');
   abrir(rid);
 }
+// Nombre claro de cada documento: si es de una intervención se dice de cuál
+function claseDoc(d, m = intervencionDe(d)) {
+  const tipo = d.tipo || 'Documento';
+  if (!m) return tipo;
+  const de = m.tipo && m.tipo !== 'Otro' ? m.tipo.toLowerCase() : 'mantenimiento';
+  return (/^Factura/.test(tipo) ? 'Factura de ' + de : tipo + ', ' + de) + (m.fecha ? ' (' + dia(m.fecha) + ')' : '');
+}
+// Pregunta a qué intervención corresponde una factura, o permite anotar una nueva
+function pedirIntervencion(r) {
+  return new Promise(ok => {
+    const caja = nuevoEl('div'), s = nuevoEl('select'), l = nuevoEl('label', '¿De qué mantenimiento o revisión es?');
+    for (const m of [...(r.mant || [])].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))) {
+      const o = nuevoEl('option', m.tipo + ', ' + dia(m.fecha)); o.value = m.id; s.append(o);
+    }
+    const otra = nuevoEl('option', 'Otra: anotarla ahora'); otra.value = ''; s.append(otra); l.append(s);
+    const fecha = nuevoEl('input'); fecha.type = 'date'; fecha.value = hoyISO();
+    const lf = nuevoEl('label', 'Fecha de la intervención'); lf.append(fecha);
+    const tipo = selector(MANT.find(c => c[0] === 'tipo')[2]), lt = nuevoEl('label', 'Qué fue'); lt.append(tipo);
+    const ver_ = () => lf.hidden = lt.hidden = !!s.value;
+    s.onchange = ver_; ver_();
+    const fin = v => { $('dialogo').hidden = true; ok(v); };
+    caja.append(l, lf, lt, boton('Continuar', () => fin(s.value ? { id: s.value } : { fecha: fecha.value || hoyISO(), tipo: tipo.value || 'Otro' })), boton('Cancelar', () => fin(null), 'texto'));
+    $('dialogo').replaceChildren(caja); $('dialogo').hidden = false;
+  });
+}
+// Devuelve la intervención elegida, creándola si es nueva
+function intervencionElegida(r, e) {
+  let m = (r.mant || []).find(x => x.id === e.id);
+  if (!m) { m = { id: crypto.randomUUID(), fecha: e.fecha, tipo: e.tipo }; r.mant = [...(r.mant || []), m]; }
+  return m;
+}
+// Corrige el tipo de un documento ya subido y lo coloca donde corresponde
+async function cambiarTipo(rid, d) {
+  const tipo = await new Promise(ok => {
+    const caja = nuevoEl('div'), s = selector(TIPOS_DOC), l = nuevoEl('label', 'Tipo de documento'); l.append(s);
+    if (TIPOS_DOC.includes(d.tipo)) s.value = d.tipo;
+    const fin = v => { $('dialogo').hidden = true; ok(v); };
+    caja.append(l, boton('Guardar', () => fin(s.value)), boton('Cancelar', () => fin(null), 'texto'));
+    $('dialogo').replaceChildren(caja); $('dialogo').hidden = false;
+  });
+  if (!tipo) return;
+  let elegida = null;
+  if (tipo === FACTURA_TALLER && !(elegida = await pedirIntervencion(reloj(rid)))) return;
+  if (await enReloj(rid, r => {
+    const origen = (r.mant || []).find(m => (m.docs || []).some(x => x.id === d.id));
+    const doc = [r, ...(r.mant || [])].flatMap(x => x.docs || []).find(x => x.id === d.id);
+    if (!doc) return;
+    doc.tipo = tipo;
+    // una factura de compra no pertenece a ninguna intervención
+    const destino = elegida ? intervencionElegida(r, elegida) : tipo === 'Factura de compra' ? r : origen || r;
+    if (destino === (origen || r)) return;
+    const de = origen || r;
+    if (origen?.refFactura && origen.docs.length === 1) { doc.numero = origen.refFactura; delete origen.refFactura; }
+    de.docs = de.docs.filter(x => x.id !== d.id);
+    destino.docs = [...(destino.docs || []), doc];
+    if (destino !== r && doc.numero && !destino.refFactura) destino.refFactura = doc.numero;
+  }, 'Documento actualizado.')) abrir(rid);
+}
 function adjuntar(rid, destino, clave, accept, extra) {
   elegir(accept, async files => {
     const nuevos = [];
+    let elegida = null;
+    if (clave === 'docs' && extra().tipo === FACTURA_TALLER && destino(reloj(rid)) === reloj(rid)) {
+      elegida = await pedirIntervencion(reloj(rid));
+      if (!elegida) return aviso('No se ha subido nada.');
+    }
     try {
       const r0 = reloj(rid), listas = clave === 'fotos' ? await prepararFotos(files, destino(r0) === r0 && !portada(r0)) : null;
       if (clave === 'fotos' && !listas) return;
@@ -263,12 +327,12 @@ function adjuntar(rid, destino, clave, accept, extra) {
       }
     } catch (e) { aviso(e.message); }
     let numero = null;
-    if (nuevos.length && clave === 'docs' && nuevos[0].tipo === 'Factura o ticket') {
+    if (nuevos.length && clave === 'docs' && nuevos[0].tipo?.startsWith('Factura')) {
       aviso('');
-      const r = reloj(rid); numero = await pedirNumero(destino(r)?.refFactura || '');
+      const r = reloj(rid); numero = await pedirNumero((elegida ? r.mant?.find(m => m.id === elegida.id) : destino(r))?.refFactura || '');
     }
     if (nuevos.length && await enReloj(rid, r => {
-      const d = destino(r);
+      const d = elegida ? intervencionElegida(r, elegida) : destino(r);
       if (numero) { if ((r.mant || []).includes(d)) d.refFactura = numero; else for (const x of nuevos) x.numero = numero; }
       d[clave] = [...(d[clave] || []), ...nuevos];
     })) abrir(rid);
@@ -449,13 +513,13 @@ const portada = r => (r.fotos || []).find(f => f.id === r.principal) || (r.fotos
 function documento(d, alAbrir, titulo) {
   const b = boton('', alAbrir, 'documento sec');
   const ext = (d.nombre.split('.').pop() || '').slice(0, 4).toUpperCase();
-  b.append(nuevoEl('i', ext), nuevoEl('b', titulo || d.tipo || 'Documento'), ...(numeroDe(d) ? [nuevoEl('small', 'Factura n.º ' + numeroDe(d))] : []), nuevoEl('small', d.nombre), nuevoEl('small', dia(d.fecha)));
+  b.append(nuevoEl('i', ext), nuevoEl('b', titulo || claseDoc(d)), ...(numeroDe(d) ? [nuevoEl('small', 'Factura n.º ' + numeroDe(d))] : []), nuevoEl('small', d.nombre), nuevoEl('small', dia(d.fecha)));
   return b;
 }
 function listaDocs(rid, docs) {
   if (!docs?.length) return [];
   const g = nuevoEl('div', undefined, 'biblioteca');
-  g.append(...docs.map(d => documento(d, () => ver(d, [boton('Número de factura', () => { $('visor').hidden = true; cambiarNumero(rid, d); }, 'sec'), boton('Eliminar documento', () => quitarArchivo(rid, d), 'peligro')]))));
+  g.append(...docs.map(d => documento(d, () => ver(d, [boton('Número de factura', () => { $('visor').hidden = true; cambiarNumero(rid, d); }, 'sec'), boton('Cambiar tipo', () => { $('visor').hidden = true; cambiarTipo(rid, d); }, 'sec'), boton('Eliminar documento', () => quitarArchivo(rid, d), 'peligro')]))));
   return [g];
 }
 function selector(valores) { const s = nuevoEl('select'); s.replaceChildren(...valores.map(v => nuevoEl('option', v))); return s; }
@@ -669,13 +733,14 @@ function listaTalleres() {
 /* ---------- Acceso directo a facturas y documentos ---------- */
 const documentosDe = r => [
   ...(r.docs || []).map(d => [d, d.tipo || 'Documento']),
-  ...(r.mant || []).flatMap(m => (m.docs || []).map(d => [d, m.tipo + ' ' + dia(m.fecha)])),
+  ...(r.mant || []).flatMap(m => (m.docs || []).map(d => [d, claseDoc(d, m)])),
   ...(r.acc || []).flatMap(a => (a.docs || []).map(d => [d, a.tipo]))];
 function verDocumentos(rid) {
   const r = reloj(rid), docs = documentosDe(r), g = nuevoEl('div', undefined, 'biblioteca');
   g.append(...docs.map(([d, titulo]) => documento(d, () => ver(d, [
     boton('Volver a los documentos', () => verDocumentos(rid), 'sec'),
     boton('Número de factura', () => { $('visor').hidden = true; cambiarNumero(rid, d); }, 'sec'),
+    boton('Cambiar tipo', () => { $('visor').hidden = true; cambiarTipo(rid, d); }, 'sec'),
     boton('Eliminar documento', () => quitarArchivo(rid, d), 'peligro')]), titulo)));
   const t = selector(TIPOS_DOC), l = nuevoEl('label', 'Tipo del nuevo documento'); l.append(t);
   visor(nuevoEl('h2', 'Facturas y documentos'), nuevoEl('p', r.marca + ' ' + r.modelo, 'total'),
@@ -760,7 +825,7 @@ function abrir(id, pestana) {
       const resto = campos.filter(([k]) => !['fecha', 'tipo', 'moneda', esMant ? 'importe' : 'precio'].includes(k) || (k === 'fecha' && !esMant));
       const acc = nuevoEl('div', undefined, 'acciones');
       acc.append(boton('Añadir fotos', () => adjuntar(id, destino, 'fotos', 'image/*', () => ({})), 'chico'));
-      if (esMant) acc.append(boton('Adjuntar factura', () => adjuntar(id, destino, 'docs', 'image/*,application/pdf', () => ({ tipo: 'Factura o ticket' })), 'chico'));
+      if (esMant) acc.append(boton('Adjuntar factura', () => adjuntar(id, destino, 'docs', 'image/*,application/pdf', () => ({ tipo: FACTURA_TALLER })), 'chico'));
       const t_ = esMant && relojerias().find(x => x.nombre === e.relojero);
       caja.append(cab, ficha(resto, e), ...(t_ ? [contacto(t_)] : []), galeria(id, e.fotos), ...listaDocs(id, e.docs), acc);
       const h = nuevoEl('div', undefined, esMant ? 'hito' : 'pieza'); h.append(caja); return h;
@@ -1355,7 +1420,7 @@ function ajustes() {
       boton('Descargar una copia al iPhone', exportar, 'texto'), boton('Recuperar desde un archivo', restaurar, 'texto')),
     bloque('Bloqueo', leer('faceid') ? boton('Desactivar Face ID', async () => { if (await pedirFaceID()) { quitar('faceid'); ajustes(); } }, 'sec')
       : boton('Activar Face ID', async () => { await activarFaceID(); ajustes(); })),
-    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 23', 'total'));
+    boton('Cerrar sesión', salir, 'peligro'), nuevoEl('p', 'Versión 25', 'total'));
   vista('ficha'); marcar('vAjustes');
 }
 

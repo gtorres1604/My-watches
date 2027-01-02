@@ -214,7 +214,7 @@ async function componerPDF(relojes, comoCatalogo) {
     if (r.mant?.length) {
       seccion('Historial de mantenimiento');
       tabla([22, 34, 62, 34, 22], [...r.mant].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(m => [
-        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.refFactura && 'Factura n.º ' + m.refFactura, m.garantiaHasta && 'Garantía hasta: ' + dia(m.garantiaHasta), m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n'),
+        dia(m.fecha), m.tipo, [m.descripcion, m.observaciones, m.refFactura && 'Factura n.º ' + m.refFactura, m.docs?.some(d => /^Factura/.test(d.tipo || '')) && 'Factura adjunta en documentación', m.garantiaHasta && 'Garantía hasta: ' + dia(m.garantiaHasta), m.proxima && 'Próxima revisión: ' + dia(m.proxima)].filter(Boolean).join('\n'),
         m.relojero, m.importe ? m.importe + ' ' + (m.moneda || '') : '']), ['Fecha', 'Intervención', 'Descripción', 'Taller', 'Importe']);
     }
     const talleres = relojerias().filter(t => (r.mant || []).some(m => m.relojero === t.nombre) && (t.telefono || t.direccion || t.email || t.web));
@@ -231,7 +231,7 @@ async function componerPDF(relojes, comoCatalogo) {
     const docs = [...(r.docs || []), ...(r.mant || []).flatMap(m => m.docs || [])];
     if (docs.length) {
       seccion('Documentación registrada');
-      tabla([45, 40, 65, 24], docs.map(d => [d.tipo, (r.mant || []).find(m => (m.docs || []).includes(d))?.refFactura || d.numero || '', d.nombre, dia(d.fecha)]), ['Tipo', 'N.º factura', 'Archivo', 'Añadido']);
+      tabla([68, 30, 52, 24], docs.map(d => [claseDoc(d, (r.mant || []).find(m => (m.docs || []).includes(d))), (r.mant || []).find(m => (m.docs || []).includes(d))?.refFactura || d.numero || '', d.nombre, dia(d.fecha)]), ['Tipo', 'N.º factura', 'Archivo', 'Añadido']);
     }
     const anexo = [
       ...(r.fotos || []).filter(f => f !== p).map(f => [f, f.tipo || 'Fotografía']),
@@ -262,13 +262,85 @@ async function componerPDF(relojes, comoCatalogo) {
   return doc;
 }
 
+// Añade cada documento como anexo, con un encabezado que dice qué es
+async function conAnexos(base, r, docs, fallidos) {
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const color = (a, b, c) => rgb(a / 255, b / 255, c / 255);
+  const NAVY = color(26, 36, 48), CHAMPAN = color(222, 204, 168), MARFIL = color(243, 238, 225), GRIS = color(105, 105, 110);
+  const final = await PDFDocument.load(base);
+  const serif = await final.embedFont(StandardFonts.TimesRoman), sans = await final.embedFont(StandardFonts.Helvetica);
+  const mm = v => v * 72 / 25.4, ANCHO = mm(210), ALTO = mm(297);
+  const hoja = (n, d, parte) => {
+    const pg = final.addPage([ANCHO, ALTO]);
+    const texto = (t, x, y, tam, tinta, fuente = sans) => {
+      t = limpio(t).replace(/\n/g, ' ');
+      while (t.length > 4 && fuente.widthOfTextAtSize(t, tam) > ANCHO - mm(36)) t = t.slice(0, -4) + '...';
+      pg.drawText(t, { x, y: ALTO - y, size: tam, font: fuente, color: tinta });
+    };
+    pg.drawRectangle({ x: 0, y: ALTO - mm(30), width: ANCHO, height: mm(30), color: NAVY });
+    pg.drawRectangle({ x: 0, y: ALTO - mm(30.8), width: ANCHO, height: mm(0.8), color: CHAMPAN });
+    const numero = numeroDe(d);
+    texto('Anexo ' + n + ' de ' + docs.length + (parte ? ', ' + parte : ''), mm(18), mm(8), 8.5, CHAMPAN);
+    texto(claseDoc(d), mm(18), mm(17), 16, MARFIL, serif);
+    texto([r.marca + ' ' + r.modelo, numero && 'Factura n.º ' + numero, d.fecha && 'Añadido el ' + dia(d.fecha), d.nombre].filter(Boolean).join('   |   '), mm(18), mm(24.5), 8.5, MARFIL);
+    texto('Documento privado y confidencial', mm(18), ALTO - mm(8), 7.5, GRIS);
+    return pg;
+  };
+  // hueco disponible bajo el encabezado
+  const caja = { x: mm(12), y: mm(14), w: ANCHO - mm(24), h: ALTO - mm(30.8) - mm(20) };
+  const encajar = (w, h, maximo) => {
+    const k = Math.min(caja.w / w, caja.h / h, maximo);
+    return { x: caja.x + (caja.w - w * k) / 2, y: caja.y + caja.h - h * k, width: w * k, height: h * k };
+  };
+  for (const [i, d] of docs.entries()) {
+    aviso(`Adjuntando documento ${i + 1} de ${docs.length}…`);
+    try {
+      const bytes = new Uint8Array(await (await bajar(d.id)).arrayBuffer());
+      if (bytes[0] === 0x25 && bytes[1] === 0x50) { // PDF
+        const origen = await PDFDocument.load(bytes), paginas = origen.getPages();
+        const incrustadas = await final.embedPdf(origen, origen.getPageIndices());
+        for (const [j, e] of incrustadas.entries()) {
+          const pg = hoja(i + 1, d, paginas.length > 1 ? `página ${j + 1} de ${paginas.length}` : '');
+          const giro = ((paginas[j].getRotation().angle % 360) + 360) % 360, tumbada = giro % 180 !== 0;
+          const z = encajar(tumbada ? e.height : e.width, tumbada ? e.width : e.height, 1.6);
+          const k = z.width / (tumbada ? e.height : e.width);
+          // las páginas escaneadas pueden venir giradas
+          const sitio = giro === 90 ? { x: z.x, y: z.y + z.height, rotate: PDFLib.degrees(-90) }
+            : giro === 180 ? { x: z.x + z.width, y: z.y + z.height, rotate: PDFLib.degrees(180) }
+            : giro === 270 ? { x: z.x + z.width, y: z.y, rotate: PDFLib.degrees(90) } : { x: z.x, y: z.y };
+          pg.drawPage(e, { ...sitio, xScale: k, yScale: k });
+        }
+      } else {
+        const img = bytes[0] === 0x89 ? await final.embedPng(bytes) : await final.embedJpg(bytes);
+        hoja(i + 1, d).drawImage(img, encajar(img.width, img.height, 1));
+      }
+    } catch {
+      fallidos.push(d.nombre);
+      hoja(i + 1, d).drawText('No se ha podido incluir este archivo. Consultalo en la app.', { x: mm(18), y: ALTO - mm(45), size: 11, font: sans, color: GRIS });
+    }
+  }
+  return new Blob([await final.save()], { type: 'application/pdf' });
+}
+function preguntarAnexos(n) {
+  return new Promise(ok => {
+    const caja = nuevoEl('div'), fin = v => { $('dialogo').hidden = true; ok(v); };
+    caja.append(nuevoEl('p', 'Este reloj tiene ' + n + (n === 1 ? ' documento' : ' documentos') + '. ¿Quieres adjuntarlos al final del informe?'),
+      boton('Con la documentación', () => fin(true)), boton('Solo la ficha', () => fin(false), 'sec'), boton('Cancelar', () => fin(null), 'texto'));
+    $('dialogo').replaceChildren(caja); $('dialogo').hidden = false;
+  });
+}
 async function crearPDF(relojes, comoCatalogo) {
   if (!relojes.length) return aviso('No hay relojes para incluir.');
+  const uno = relojes.length === 1 && !comoCatalogo, docs = uno ? documentosDe(relojes[0]).map(x => x[0]) : [];
+  const anexar = docs.length ? await preguntarAnexos(docs.length) : false;
+  if (anexar === null) return;
   aviso('Creando el PDF…');
   try {
     const doc = await componerPDF(relojes, comoCatalogo);
     const nombre = relojes.length === 1 && !comoCatalogo ? 'informe-' + (relojes[0].marca + '-' + relojes[0].modelo).replace(/[^\p{L}\p{N}]+/gu, '-') : 'catalogo-my-watches';
-    entregar(doc.output('blob'), nombre + '.pdf');
-    aviso('');
+    const fallidos = [];
+    const blob = anexar ? await conAnexos(doc.output('arraybuffer'), relojes[0], docs, fallidos) : doc.output('blob');
+    entregar(blob, nombre + '.pdf');
+    aviso(fallidos.length ? 'Informe creado, pero no se ha podido incluir: ' + fallidos.join(', ') : '');
   } catch (e) { aviso('No se pudo crear el PDF: ' + e.message); }
 }
